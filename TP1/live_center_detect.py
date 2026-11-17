@@ -1,0 +1,66 @@
+def dessiner_vecteur_centres(frame, centre_balle):
+    """
+    Dessine un vecteur (une ligne fléchée) entre le centre de la frame
+    et le centre de la balle détectée.
+    """
+    # Calcul du centre de la frame
+    h, w = frame.shape[:2]
+    centre_frame = (int(w / 2), int(h / 2))
+    
+    # Dessiner le centre de la frame en bleu
+    cv.circle(frame, centre_frame, 5, (255, 0, 0), -1)
+    
+    # Dessiner une ligne fléchée (vecteur) du centre de la frame vers le centre de la balle
+    cv.arrowedLine(frame, centre_frame, centre_balle, (0, 255, 0), 2, tipLength=0.15)
+    return frame
+
+
+def traiter_frame(frame):
+    """
+    Traite une frame donnée en l'adaptant au format portrait sans déformation,
+    puis applique la conversion HSV, la segmentation et la détection.
+    """
+    # Redimensionnement propre avec le bon tuple (largeur, hauteur)
+    img_r = cv.resize(frame, [192,320],interpolation = cv.INTER_LINEAR)
+    img_rb = cv.blur(img_r, [15, 15])
+
+    # 2. Conversion en espace de couleur HSV
+    hsv = cv.cvtColor(img_rb, cv.COLOR_BGR2HSV)
+
+    # 3. Définition de la plage de couleur d'origine pour la balle de tennis (Jaune/Vert)
+    lower = np.array([20, 80, 100])
+    upper = np.array([80, 255, 255])
+
+    # Segmentation de la couleur avec la plage souhaitée
+    mask = cv.inRange(hsv, lower, upper)
+
+    # 4. Ouverture morphologique pour supprimer le bruit résiduel
+    kernel = np.ones((7, 7), np.uint8)
+    opened_mask = cv.morphologyEx(mask, cv.MORPH_OPEN, kernel)
+
+    # 5. Détection des contours
+    cnts = cv.findContours(opened_mask.copy(), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    cnts = imutils.grab_contours(cnts)
+
+    # 6. Détection de contours de fond avec Canny
+    src_gray = cv.cvtColor(img_rb, cv.COLOR_BGR2GRAY)
+    edges = cv.Canny(image=src_gray, threshold1=10, threshold2=30)
+    annotated_frame = cv.cvtColor(edges, cv.COLOR_GRAY2RGB)
+
+    # 7. Dessiner le contour, le centre de gravité et le vecteur
+    for c in cnts:
+        M = cv.moments(c)
+        if M["m00"] != 0:
+            cX = int(M["m10"] / M["m00"])
+            cY = int(M["m01"] / M["m00"])
+
+            # Dessiner le contour et le centre de la forme sur l'image
+            cv.drawContours(annotated_frame, [c], -1, (255, 255, 0), 2)
+            cv.circle(annotated_frame, (cX, cY), 7, (255, 0, 255), -1)
+            cv.putText(annotated_frame, "center", (cX - 20, cY - 20),
+                       cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+            
+            # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
+            annotated_frame = dessiner_vecteur_centres(annotated_frame, (cX, cY))
+
+    return annotated_frame
