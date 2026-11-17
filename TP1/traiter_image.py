@@ -28,7 +28,7 @@ def dessiner_contour_balle(frame, centre_balle, contour):
                cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     return frame
 
-def cv_to_CxCy(contour):
+def cv_to_center(contour):
     """
     Convertit un contour OpenCV en coordonnées du centre de gravité (cX, cY).
     """
@@ -66,15 +66,15 @@ def detecter_balle(frame):
     opened_mask = cv.morphologyEx(mask, cv.MORPH_OPEN, kernel)
 
     # 5. Détection des contours
-    cnts = cv.findContours(opened_mask.copy(), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-    cnts = imutils.grab_contours(cnts)
+    contours = cv.findContours(opened_mask.copy(), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    contours = imutils.grab_contours(contours)
 
     # 6. Détection de contours de fond avec Canny
     src_gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
     edges = cv.Canny(image=src_gray, threshold1=10, threshold2=30)
     annotated_frame = cv.cvtColor(frame, cv.COLOR_BGR2RGB)
 
-    return annotated_frame, cnts
+    return annotated_frame, contours
 
 
 def traiter_frame(frame):
@@ -85,18 +85,18 @@ def traiter_frame(frame):
     # Redimensionnement propre avec le bon tuple (largeur, hauteur)
     img_rb = formater_frame(frame)
 
-    annotated_frame, cnts = detecter_balle(img_rb)
+    annotated_frame, contours = detecter_balle(img_rb)
 
     # 7. Dessiner le contour, le centre de gravité et le vecteur
-    for c in cnts:
-        cX, cY = cv_to_CxCy(c)
-        if (cX is None or cY is None):
+    for contour in contours:
+        Center_X, Center_Y = cv_to_center(contour)
+        if (Center_X is None or Center_Y is None):
             continue
 
         # Dessiner le contour et le centre de la forme sur l'image
-        annotated_frame = dessiner_contour_balle(annotated_frame, (cX, cY), c)
+        annotated_frame = dessiner_contour_balle(annotated_frame, (Center_X, Center_Y), contour)
         
         # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
-        annotated_frame = dessiner_vecteur_centres(annotated_frame, (cX, cY))
+        annotated_frame = dessiner_vecteur_centres(annotated_frame, (Center_X, Center_Y))
 
     return annotated_frame
