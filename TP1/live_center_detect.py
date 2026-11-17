@@ -1,3 +1,7 @@
+import cv2 as cv
+import numpy as np
+import imutils
+
 def dessiner_vecteur_centres(frame, centre_balle):
     """
     Dessine un vecteur (une ligne fléchée) entre le centre de la frame
@@ -14,6 +18,14 @@ def dessiner_vecteur_centres(frame, centre_balle):
     cv.arrowedLine(frame, centre_frame, centre_balle, (0, 255, 0), 2, tipLength=0.15)
     return frame
 
+def formater_frame(frame):
+    """
+    Redimensionne une frame au format portrait 192x320 sans déformation.
+    """
+    image_resized =cv.resize(frame, (192, 320), interpolation=cv.INTER_LINEAR)
+    image_blurred = cv.blur(image_resized, (15, 15))
+    return image_blurred
+
 
 def traiter_frame(frame):
     """
@@ -21,8 +33,7 @@ def traiter_frame(frame):
     puis applique la conversion HSV, la segmentation et la détection.
     """
     # Redimensionnement propre avec le bon tuple (largeur, hauteur)
-    img_r = cv.resize(frame, [192,320],interpolation = cv.INTER_LINEAR)
-    img_rb = cv.blur(img_r, [15, 15])
+    img_rb = formater_frame(frame)
 
     # 2. Conversion en espace de couleur HSV
     hsv = cv.cvtColor(img_rb, cv.COLOR_BGR2HSV)
