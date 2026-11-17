@@ -30,7 +30,7 @@ def main():
             processed_frame = traiter_frame(frame)
 
             # Afficher la frame traitee dans une fenetre OpenCV
-            cv.imshow("Detection de balle - video", processed_frame)
+            cv.imshow("Detection de zone - live camera", processed_frame)
 
             # Quitter la lecture si l'utilisateur appuie sur 'q'
             if cv.waitKey(frame_delay_ms) & 0xFF == ord("q"):

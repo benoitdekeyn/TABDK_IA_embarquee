@@ -1,6 +1,14 @@
 import cv2 as cv
 import numpy as np
 
+LOWER_balle_tennis = np.array([20, 80, 100])
+UPPER_balle_tennis = np.array([80, 255, 255])
+
+LOWER_stabilo_rose = np.array([0, 150, 100])
+UPPER_stabilo_rose = np.array([10, 255, 255])
+
+ZONE_A_DETECTEE = (LOWER_stabilo_rose, UPPER_stabilo_rose)
+
 def dessiner_vecteur_centres(frame, centre_balle):
     """
     Dessine un vecteur (une ligne fléchée) entre le centre de la frame
@@ -31,6 +39,15 @@ def dessiner_contour_balle(frame, centre_balle, contour):
                cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     return frame
 
+def garder_les_plus_grands_contours(contours, n=1):
+    """
+    Garde les n plus grands contours en termes de surface.
+    """
+    if not contours:
+        return []
+    # Trier les contours par surface décroissante
+    contours = sorted(contours, key=cv.contourArea, reverse=True)
+    return contours[:n]
 
 def cv_to_center(contour):
     """
@@ -45,16 +62,15 @@ def cv_to_center(contour):
         return cX, cY
     return None, None
 
-def detecter_balle(frame):
+def detecter_zones(frame):
     """
-    Détecte la balle dans une frame donnée et retourne ses contours.
+    Détecte les zones correspondant à la couleur de la zone dans une frame donnée et retourne leurs contours.
     """
-    # Convertir l'image en HSV pour isoler la couleur de la balle
+    # Convertir l'image en HSV pour isoler la couleur de la zone
     hsv = cv.cvtColor(frame, cv.COLOR_BGR2HSV)
 
     # Definir les bornes de couleur utilisees pour creer le masque
-    lower = np.array([20, 80, 100])
-    upper = np.array([80, 255, 255])
+    lower, upper = ZONE_A_DETECTEE
     mask = cv.inRange(hsv, lower, upper)
 
     # Nettoyer le masque en supprimant les petits bruits
@@ -79,8 +95,9 @@ def traiter_frame(frame):
     # Lisser l'image pour réduire le bruit avant la détection
     formated_frame = cv.blur(frame, (15, 15))
 
-    # Detecter les contours correspondant a la couleur de la balle
-    contours = detecter_balle(formated_frame)
+    # Detecter les contours correspondant a la couleur de la zone
+    contours = detecter_zones(formated_frame)
+    contours = garder_les_plus_grands_contours(contours, n=1)
 
     for contour in contours:
         # Calculer le centre de chaque contour et ignorer les contours invalides

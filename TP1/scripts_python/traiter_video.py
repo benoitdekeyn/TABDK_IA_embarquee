@@ -166,7 +166,7 @@ def _display_next_frame(
     # Redimensionner, traiter et afficher la frame
     frame = cv.resize(frame, FRAME_SIZE, interpolation=cv.INTER_AREA)
     processed_frame = traiter_frame(frame)
-    cv.imshow("Detection motifs video", processed_frame)
+    cv.imshow("Detection de zone - video", processed_frame)
 
     remaining_ms = int(
         (state.playback_start + frame_time - time.perf_counter()) * 1000
