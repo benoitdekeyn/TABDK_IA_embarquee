@@ -1,6 +1,5 @@
 import cv2 as cv
 import numpy as np
-import imutils
 
 def dessiner_vecteur_centres(frame, centre_balle):
     """
@@ -49,54 +48,40 @@ def formater_frame(frame):
 
 def detecter_balle(frame):
     """
-    Détecte la balle dans une frame donnée et retourne son centre.
+    Détecte la balle dans une frame donnée et retourne ses contours.
     """
-    # 2. Conversion en espace de couleur HSV
     hsv = cv.cvtColor(frame, cv.COLOR_BGR2HSV)
 
-    # 3. Définition de la plage de couleur d'origine pour la balle de tennis (Jaune/Vert)
     lower = np.array([20, 80, 100])
     upper = np.array([80, 255, 255])
-
-    # Segmentation de la couleur avec la plage souhaitée
     mask = cv.inRange(hsv, lower, upper)
 
-    # 4. Ouverture morphologique pour supprimer le bruit résiduel
     kernel = np.ones((7, 7), np.uint8)
     opened_mask = cv.morphologyEx(mask, cv.MORPH_OPEN, kernel)
 
-    # 5. Détection des contours
-    contours = cv.findContours(opened_mask.copy(), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-    contours = imutils.grab_contours(contours)
+    contours, _ = cv.findContours(
+        opened_mask, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE
+    )
 
-    # 6. Détection de contours de fond avec Canny
-    src_gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
-    edges = cv.Canny(image=src_gray, threshold1=10, threshold2=30)
-    annotated_frame = cv.cvtColor(frame, cv.COLOR_BGR2RGB)
-
-    return annotated_frame, contours
+    return contours
 
 
 def traiter_frame(frame):
     """
-    Traite une frame donnée en l'adaptant au format portrait sans déformation,
-    puis applique la conversion HSV, la segmentation et la détection.
+    Retourne une copie de la frame originale avec les détections superposées.
     """
-    # Redimensionnement propre avec le bon tuple (largeur, hauteur)
-    img_rb = formater_frame(frame)
+    annotated_frame = frame.copy()
+    contours = detecter_balle(frame)
 
-    annotated_frame, contours = detecter_balle(img_rb)
-
-    # 7. Dessiner le contour, le centre de gravité et le vecteur
     for contour in contours:
-        Center_X, Center_Y = cv_to_center(contour)
-        if (Center_X is None or Center_Y is None):
+        center_x, center_y = cv_to_center(contour)
+        if center_x is None or center_y is None:
             continue
 
-        # Dessiner le contour et le centre de la forme sur l'image
-        annotated_frame = dessiner_contour_balle(annotated_frame, (Center_X, Center_Y), contour)
-        
-        # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
-        annotated_frame = dessiner_vecteur_centres(annotated_frame, (Center_X, Center_Y))
+        centre_balle = (center_x, center_y)
+        annotated_frame = dessiner_contour_balle(
+            annotated_frame, centre_balle, contour
+        )
+        annotated_frame = dessiner_vecteur_centres(annotated_frame, centre_balle)
 
     return annotated_frame
