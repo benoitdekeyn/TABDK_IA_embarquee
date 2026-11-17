@@ -28,6 +28,17 @@ def dessiner_contour_balle(frame, centre_balle, contour):
                cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     return frame
 
+def cv_to_CxCy(contour):
+    """
+    Convertit un contour OpenCV en coordonnées du centre de gravité (cX, cY).
+    """
+    Moments = cv.moments(contour)
+    if Moments["m00"] != 0:
+        cX = int(Moments["m10"] / Moments["m00"])
+        cY = int(Moments["m01"] / Moments["m00"])
+        return cX, cY
+    return None, None
+
 def formater_frame(frame):
     """
     Redimensionne une frame au format portrait 192x320 sans déformation.
@@ -78,15 +89,14 @@ def traiter_frame(frame):
 
     # 7. Dessiner le contour, le centre de gravité et le vecteur
     for c in cnts:
-        M = cv.moments(c)
-        if M["m00"] != 0:
-            cX = int(M["m10"] / M["m00"])
-            cY = int(M["m01"] / M["m00"])
+        cX, cY = cv_to_CxCy(c)
+        if (cX is None or cY is None):
+            continue
 
-            # Dessiner le contour et le centre de la forme sur l'image
-            annotated_frame = dessiner_contour_balle(annotated_frame, (cX, cY), c)
-            
-            # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
-            annotated_frame = dessiner_vecteur_centres(annotated_frame, (cX, cY))
+        # Dessiner le contour et le centre de la forme sur l'image
+        annotated_frame = dessiner_contour_balle(annotated_frame, (cX, cY), c)
+        
+        # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
+        annotated_frame = dessiner_vecteur_centres(annotated_frame, (cX, cY))
 
     return annotated_frame
