@@ -18,6 +18,16 @@ def dessiner_vecteur_centres(frame, centre_balle):
     cv.arrowedLine(frame, centre_frame, centre_balle, (0, 255, 0), 2, tipLength=0.15)
     return frame
 
+def dessiner_contour_balle(frame, centre_balle, contour):
+    """
+    Dessine le contour de la balle et son centre sur la frame.
+    """
+    cv.drawContours(frame, [contour], -1, (255, 255, 0), 2)
+    cv.circle(frame, centre_balle, 7, (255, 0, 255), -1)
+    cv.putText(frame, "center", (centre_balle[0] - 20, centre_balle[1] - 20),
+               cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+    return frame
+
 def formater_frame(frame):
     """
     Redimensionne une frame au format portrait 192x320 sans déformation.
@@ -26,17 +36,12 @@ def formater_frame(frame):
     image_blurred = cv.blur(image_resized, (15, 15))
     return image_blurred
 
-
-def traiter_frame(frame):
+def detecter_balle(frame):
     """
-    Traite une frame donnée en l'adaptant au format portrait sans déformation,
-    puis applique la conversion HSV, la segmentation et la détection.
+    Détecte la balle dans une frame donnée et retourne son centre.
     """
-    # Redimensionnement propre avec le bon tuple (largeur, hauteur)
-    img_rb = formater_frame(frame)
-
     # 2. Conversion en espace de couleur HSV
-    hsv = cv.cvtColor(img_rb, cv.COLOR_BGR2HSV)
+    hsv = cv.cvtColor(frame, cv.COLOR_BGR2HSV)
 
     # 3. Définition de la plage de couleur d'origine pour la balle de tennis (Jaune/Vert)
     lower = np.array([20, 80, 100])
@@ -54,9 +59,22 @@ def traiter_frame(frame):
     cnts = imutils.grab_contours(cnts)
 
     # 6. Détection de contours de fond avec Canny
-    src_gray = cv.cvtColor(img_rb, cv.COLOR_BGR2GRAY)
+    src_gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
     edges = cv.Canny(image=src_gray, threshold1=10, threshold2=30)
-    annotated_frame = cv.cvtColor(edges, cv.COLOR_GRAY2RGB)
+    annotated_frame = cv.cvtColor(frame, cv.COLOR_BGR2RGB)
+
+    return annotated_frame, cnts
+
+
+def traiter_frame(frame):
+    """
+    Traite une frame donnée en l'adaptant au format portrait sans déformation,
+    puis applique la conversion HSV, la segmentation et la détection.
+    """
+    # Redimensionnement propre avec le bon tuple (largeur, hauteur)
+    img_rb = formater_frame(frame)
+
+    annotated_frame, cnts = detecter_balle(img_rb)
 
     # 7. Dessiner le contour, le centre de gravité et le vecteur
     for c in cnts:
@@ -66,10 +84,7 @@ def traiter_frame(frame):
             cY = int(M["m01"] / M["m00"])
 
             # Dessiner le contour et le centre de la forme sur l'image
-            cv.drawContours(annotated_frame, [c], -1, (255, 255, 0), 2)
-            cv.circle(annotated_frame, (cX, cY), 7, (255, 0, 255), -1)
-            cv.putText(annotated_frame, "center", (cX - 20, cY - 20),
-                       cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+            annotated_frame = dessiner_contour_balle(annotated_frame, (cX, cY), c)
             
             # Appel de la fonction pour dessiner le vecteur vers le centre de la frame
             annotated_frame = dessiner_vecteur_centres(annotated_frame, (cX, cY))
