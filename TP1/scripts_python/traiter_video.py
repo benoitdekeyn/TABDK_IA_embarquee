@@ -28,7 +28,7 @@ VIDEO_PATH = "TP1/assets/video-balle-tennis_2Mo.mp4"
 FRAME_SIZE = (192, 320)
 
 # ne ralentit pas la video mais filtre le nombre de frames traitées
-FRAME_RATE = 30
+FRAME_RATE = 24
 
 # intervalle de temps (en secondes) sur lequel traiter la video
 TIME_INTERVAL = [0, 20]
@@ -165,7 +165,7 @@ def _display_next_frame(
 
     # Redimensionner, traiter et afficher la frame
     frame = cv.resize(frame, FRAME_SIZE, interpolation=cv.INTER_AREA)
-    processed_frame = traiter_frame(frame)
+    processed_frame = traiter_frame(frame, FRAME_SIZE)
     cv.imshow("Detection de zone - video", processed_frame)
 
     remaining_ms = int(

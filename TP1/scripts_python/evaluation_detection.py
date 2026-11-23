@@ -18,15 +18,18 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 from pathlib import Path
+import shutil
 from typing import Iterable
 
 import cv2 as cv
 import numpy as np
 
 
-# Cache du modèle YOLOE pour éviter de le recharger à chaque frame
-_MODELE_CACHE: dict[tuple[str, tuple[str, ...], str], object] = {}
+# Cache mémoire du modèle : (model_name, classes, imgsz, device) -> (modele, device_effectif)
+_MODELE_CACHE: dict[tuple[str, tuple[str, ...], int | tuple[int, int], str], tuple[object, str]] = {}
+_DOSSIER_CACHE_OV = Path(__file__).resolve().parent / ".cache_openvino"
 
 
 @dataclass(frozen=True)
@@ -83,8 +86,24 @@ def _verifier_masque(masque: np.ndarray, nom: str) -> None:
         raise TypeError(f"{nom} doit être de type uint8, reçu dtype={masque.dtype}")
 
 
+def _openvino_gpu_disponible() -> bool:
+    """Vérifie si OpenVINO détecte un GPU local (ex. Intel Arc 140V)."""
+    try:
+        import openvino as ov
+
+        return "GPU" in ov.Core().available_devices
+    except Exception:
+        return False
+
+
 def _choisir_device(device: str | None) -> str:
-    """Sélectionne automatiquement le meilleur accélérateur disponible (CUDA/Colab, MPS, CPU)."""
+    """
+    Sélectionne automatiquement le meilleur accélérateur GPU disponible :
+    - 'cuda' (Google Colab / GPU NVIDIA)
+    - 'xpu'  (GPU Intel Arc via OpenVINO ou PyTorch XPU)
+    - 'mps'  (Apple Silicon)
+    - 'cpu'  (repli universel)
+    """
     if device is not None:
         return device
     try:
@@ -92,37 +111,89 @@ def _choisir_device(device: str | None) -> str:
 
         if torch.cuda.is_available():
             return "cuda"
+        if hasattr(torch, "xpu") and torch.xpu.is_available():
+            return "xpu"
+        if _openvino_gpu_disponible():
+            return "xpu"
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             return "mps"
     except ImportError:
-        pass
+        if _openvino_gpu_disponible():
+            return "xpu"
     return "cpu"
+
+
+def _resoudre_imgsz(
+    imgsz: int | tuple[int, int],
+    frame_size: tuple[int, int] | None,
+) -> int | tuple[int, int]:
+    """
+    Convertit `frame_size` (format OpenCV (largeur, hauteur)) en `imgsz` YOLO (hauteur, largeur)
+    aligné sur un multiple de 32 pour éviter tout padding letterbox.
+    """
+    if frame_size is None:
+        return imgsz
+    w, h = int(frame_size[0]), int(frame_size[1])
+    h_aligned = max(32, ((h + 31) // 32) * 32)
+    w_aligned = max(32, ((w + 31) // 32) * 32)
+    return (h_aligned, w_aligned)
 
 
 def _charger_modele_yoloe(
     model_name: str,
     classes: tuple[str, ...],
+    imgsz: int | tuple[int, int],
     device: str,
-):
-    """Charge et met en cache le modèle YOLOE configuré avec les classes demandées."""
-    cle = (model_name, classes, device)
+) -> tuple[object, str]:
+    """
+    Charge et met en cache le modèle YOLOE configuré avec les classes demandées.
+    Sur GPU Intel (device='xpu' sans PyTorch XPU), exporte automatiquement le modèle
+    en OpenVINO FP16 (mis en cache sur disque) pour tourner sur le GPU Intel Arc.
+    """
+    cle = (model_name, classes, imgsz, device)
     if cle in _MODELE_CACHE:
         return _MODELE_CACHE[cle]
 
     try:
-        from ultralytics import YOLOE
+        from ultralytics import YOLO, YOLOE
     except ImportError as err:
         raise ImportError(
             "Le paquet 'ultralytics' est requis pour masque_reference. "
             "Installez-le avec : pip install ultralytics"
         ) from err
 
+    # Utiliser OpenVINO sur GPU Intel si device == 'xpu' et OpenVINO GPU disponible
+    utiliser_openvino_gpu = device in ("xpu", "intel:gpu") and _openvino_gpu_disponible()
+    if utiliser_openvino_gpu:
+        cle_classes = hashlib.md5("|".join(classes).encode("utf-8")).hexdigest()[:10]
+        nom_base = Path(model_name).stem
+        tag_taille = f"{imgsz[0]}x{imgsz[1]}" if isinstance(imgsz, tuple) else str(imgsz)
+        dossier_cache = _DOSSIER_CACHE_OV / f"{nom_base}_{tag_taille}_{cle_classes}_openvino_model"
+
+        if not dossier_cache.exists():
+            _DOSSIER_CACHE_OV.mkdir(parents=True, exist_ok=True)
+            modele_pt = YOLOE(model_name)
+            noms_classes = list(classes)
+            modele_pt.set_classes(noms_classes, modele_pt.get_text_pe(noms_classes))
+            export_path = Path(
+                modele_pt.export(format="openvino", imgsz=imgsz, half=True)
+            )
+            if dossier_cache.exists():
+                shutil.rmtree(dossier_cache)
+            shutil.move(str(export_path), str(dossier_cache))
+
+        modele_ov = YOLO(str(dossier_cache), task="segment")
+        resultat = (modele_ov, "xpu")
+        _MODELE_CACHE[cle] = resultat
+        return resultat
+
     modele = YOLOE(model_name)
     modele.to(device)
     noms_classes = list(classes)
     modele.set_classes(noms_classes, modele.get_text_pe(noms_classes))
-    _MODELE_CACHE[cle] = modele
-    return modele
+    resultat = (modele, device)
+    _MODELE_CACHE[cle] = resultat
+    return resultat
 
 
 # ---------------------------------------------------------------------------
@@ -132,15 +203,17 @@ def _charger_modele_yoloe(
 
 def masque_reference(
     frame: np.ndarray,
-    classes: Iterable[str] = ("tennis ball", "yellow ball", "sports ball"),
-    conf: float = 0.20,
-    imgsz: int = 320,
-    model_name: str = "yoloe-11m-seg.pt",
+    classes: Iterable[str] = ("tennis ball", "yellow ball", "sports ball", "ball", "yellow sphere"),
+    conf: float = 0.10,
+    imgsz: int | tuple[int, int] = 640,
+    model_name: str = "yoloe-11l-seg.pt",
     device: str | None = None,
+    frame_size: tuple[int, int] | None = None,
 ) -> np.ndarray:
     """
     Génère le masque binaire de référence (ndarray 2D uint8, valeurs 0 ou 255)
-    à l'aide du modèle local ultra-fiable YOLOE (segmentation open-vocabulary).
+    à l'aide du modèle local ultra-fiable YOLOE Large (segmentation open-vocabulary).
+    Tourne automatiquement sur GPU (Intel Arc via OpenVINO en local, CUDA sur Google Colab).
 
     Exemples de `classes` :
     - Balle de tennis : ("tennis ball", "yellow ball", "sports ball")
@@ -153,14 +226,18 @@ def masque_reference(
     if not classes_tuple:
         raise ValueError("classes doit contenir au moins une description d'objet.")
 
-    device_effectif = _choisir_device(device)
-    modele = _charger_modele_yoloe(model_name, classes_tuple, device_effectif)
+    imgsz_effectif = _resoudre_imgsz(imgsz, frame_size)
+    device_demande = _choisir_device(device)
+    modele, device_effectif = _charger_modele_yoloe(
+        model_name, classes_tuple, imgsz_effectif, device_demande
+    )
 
     resultats = modele.predict(
         source=frame,
         conf=conf,
-        imgsz=imgsz,
+        imgsz=imgsz_effectif,
         device=device_effectif,
+        retina_masks=True,
         verbose=False,
     )
 
@@ -169,13 +246,15 @@ def masque_reference(
         return masque_fusionne
 
     masques = resultats[0].masks
-    if masques is None or masques.data is None or len(masques.data) == 0:
+    if masques is None or not masques.xy:
         return masque_fusionne
 
-    # Fusionner tous les masques détectés correspondant aux classes demandées
-    data = masques.data.detach().cpu().numpy()
-    union_bool = np.any(data >= 0.5, axis=0).astype(np.uint8) * 255
-    return _normaliser_masque_binaire(union_bool, (h, w))
+    # Utiliser masques.xy (polygones deja recalibres sans le padding letterbox)
+    for poly in masques.xy:
+        if len(poly) >= 3:
+            pts = np.round(poly).astype(np.int32).reshape((-1, 1, 2))
+            cv.fillPoly(masque_fusionne, [pts], 255)
+    return masque_fusionne
 
 
 # ---------------------------------------------------------------------------
@@ -364,18 +443,19 @@ def evaluer_detection(
     frame: np.ndarray,
     mask: np.ndarray,
     mots_cles: Iterable[str],
+    frame_size: tuple[int, int] | None = None,
     alpha: float = 0.45,
     chemin_log: str | Path = "logs_evaluation.csv",
-    conf: float = 0.20,
-    imgsz: int = 320,
-    model_name: str = "yoloe-11m-seg.pt",
+    conf: float = 0.10,
+    imgsz: int | tuple[int, int] = 640,
+    model_name: str = "yoloe-11l-seg.pt",
     device: str | None = None,
 ) -> np.ndarray:
     """
     Évalue le masque produit par notre outil par rapport au modèle de référence,
-    dessine le filtre rouge translucide sur les pixels faux ainsi que les compteurs
-    VP, FP, VN, FN (enregistrés dans le fichier de logs horodaté) et retourne la
-    frame modifiée pour poursuivre le traitement.
+    dessine le filtre rouge translucide sur les FP et vert sur les FN ainsi que les
+    pourcentages d'erreur (enregistrés dans le fichier de logs horodaté) et retourne
+    la frame modifiée pour poursuivre le traitement.
     """
     masque_ref = masque_reference(
         frame,
@@ -384,6 +464,7 @@ def evaluer_detection(
         imgsz=imgsz,
         model_name=model_name,
         device=device,
+        frame_size=frame_size,
     )
     comparaison = comparer_masques(mask, masque_ref)
     frame_evaluee = dessiner_zones_fausses(frame, comparaison, alpha=alpha)

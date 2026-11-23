@@ -8,7 +8,7 @@ ACTIVER_EVALUATION = True
 
 LOWER_balle_tennis = np.array([20, 80, 100])
 UPPER_balle_tennis = np.array([80, 255, 255])
-MOTS_CLES_balle_tennis = ("tennis ball", "yellow ball", "sports ball")
+MOTS_CLES_balle_tennis = ("tennis ball", "yellow ball", "sports ball", "ball", "yellow sphere")
 
 LOWER_stabilo_rose = np.array([0, 150, 100])
 UPPER_stabilo_rose = np.array([10, 255, 255])
@@ -41,12 +41,10 @@ def dessiner_contour_balle(frame, centre_balle, contour):
     """
     # Tracer le contour de la zone en cyan
     cv.drawContours(frame, [contour], -1, (255, 255, 0), 2)
+
     # Marquer le centre de la balle en magenta
     # cv.circle(frame, centre_balle, 5, (255, 0, 255), -1)
 
-    # Ajouter une etiquette a cote du centre
-    cv.putText(frame, "center", (centre_balle[0] - 20, centre_balle[1] - 20),
-               cv.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     return frame
 
 
@@ -103,7 +101,7 @@ def detecter_zones(mask):
     return contours
 
 
-def traiter_frame(frame):
+def traiter_frame(frame, frame_size=None):
     """
     Retourne une copie de la frame originale avec les détections superposées.
     """
@@ -118,7 +116,12 @@ def traiter_frame(frame):
 
     # Evaluer la detection si l'option est activee
     if ACTIVER_EVALUATION:
-        annotated_frame = evaluer_detection(annotated_frame, mask, MOTS_CLES_A_DETECTER)
+        annotated_frame = evaluer_detection(
+            annotated_frame,
+            mask,
+            MOTS_CLES_A_DETECTER,
+            frame_size,
+        )
 
     # Detecter les contours a partir du masque
     contours = detecter_zones(mask)
