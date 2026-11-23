@@ -1,43 +1,90 @@
 import cv2 as cv
+import numpy as np
+import requests
+import urllib3
 from traiter_frame import traiter_frame
 
-# URL du flux video fourni par l'application de camera IP
-url = "http://10.182.216.152:8080/video/mjpeg"
+# URL et identifiants du flux MJPEG fourni par Android IP Camera
+# Fonctionne en HTTP et en HTTPS (certificat auto-signe gere par VERIFY_TLS = False)
+BASE_URL = "https://192.168.0.101:6767/video/mjpeg"
+USERNAME = "tabdk"
+PASSWORD = "ThibaultBenoit67"
+VERIFY_TLS = False
+
+
+def lire_flux_mjpeg(url, username="", password="", verify_tls=False, timeout=10):
+    """
+    Lit un flux MJPEG (multipart/x-mixed-replace) avec authentification HTTP Basic,
+    en reprenant le flux `requests` compatible HTTPS auto-signe.
+    """
+    if not verify_tls:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    auth = (username, password) if (username or password) else None
+    with requests.get(
+        url,
+        auth=auth,
+        stream=True,
+        timeout=timeout,
+        verify=verify_tls,
+    ) as response:
+        response.raise_for_status()
+
+        tampon = bytearray()
+        for chunk in response.iter_content(chunk_size=4096):
+            if not chunk:
+                continue
+            tampon.extend(chunk)
+
+            # Extraire toutes les images JPEG completes (SOI 0xFFD8 -> EOI 0xFFD9)
+            while True:
+                debut = tampon.find(b"\xff\xd8")
+                if debut == -1:
+                    tampon.clear()
+                    break
+                fin = tampon.find(b"\xff\xd9", debut + 2)
+                if fin == -1:
+                    if debut > 0:
+                        del tampon[:debut]
+                    break
+
+                jpg_bytes = bytes(tampon[debut : fin + 2])
+                del tampon[: fin + 2]
+
+                frame = cv.imdecode(
+                    np.frombuffer(jpg_bytes, dtype=np.uint8),
+                    cv.IMREAD_COLOR,
+                )
+                if frame is not None:
+                    yield frame
+
 
 def main():
-    # Ouvrir le flux video de la camera
-    cap = cv.VideoCapture(url)
-    if not cap.isOpened():
-        cap.release()
-        raise RuntimeError(f"Impossible d'ouvrir le flux vidéo : {url}")
-
-    # Recuperer la frequence du flux pour regler le rythme d'affichage
-    video_fps = cap.get(cv.CAP_PROP_FPS)
-    if video_fps <= 0:
-        cap.release()
-        raise RuntimeError("Impossible de determiner la frequence de la video.")
-
-    frame_delay_ms = max(1, int(round(1000 / video_fps)))
-
     try:
-        while True:
-            # Lire la frame suivante de la camera
-            ret, frame = cap.read()
-            if not ret:
-                break
+        frame_size = None
+        for frame in lire_flux_mjpeg(
+            BASE_URL,
+            username=USERNAME,
+            password=PASSWORD,
+            verify_tls=VERIFY_TLS,
+        ):
+            if frame_size is None:
+                frame_size = (frame.shape[1], frame.shape[0])  # (largeur, hauteur)
 
             # Detecter l'objet et dessiner les resultats sur la frame
-            processed_frame = traiter_frame(frame)
+            processed_frame = traiter_frame(frame, frame_size)
 
             # Afficher la frame traitee dans une fenetre OpenCV
             cv.imshow("Detection de zone - live camera", processed_frame)
 
             # Quitter la lecture si l'utilisateur appuie sur 'q'
-            if cv.waitKey(frame_delay_ms) & 0xFF == ord("q"):
+            if cv.waitKey(1) & 0xFF == ord("q"):
                 break
+    except requests.RequestException as erreur:
+        raise RuntimeError(
+            f"Impossible d'ouvrir le flux vidéo ({BASE_URL}) : {erreur}"
+        ) from erreur
     finally:
-        # Liberer les ressources et fermer les fenetres OpenCV
-        cap.release()
         cv.destroyAllWindows()
 
 
