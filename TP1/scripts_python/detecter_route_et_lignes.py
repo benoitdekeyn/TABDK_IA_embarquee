@@ -27,19 +27,23 @@ ANNOTER_POURCENTAGES = True
 
 # --- Paramètres de détection ---
 
-NB_ZONES = 1
-LOWER_ROUTE = np.array([15, 90, 150])
-UPPER_ROUTE = np.array([26, 220, 255])
+NB_ZONES_ROUTE = 1
+BLUR_ROUTE = (1, 1)
+FILTRE_BRUIT_ROUTE = (20, 20)
+LOWER_ROUTE = np.array([0, 0, 50])
+UPPER_ROUTE = np.array([20, 70, 150])
 FILTRE_ROUTE = (LOWER_ROUTE, UPPER_ROUTE)
 MOTS_CLES_ROUTE = ("black of the road")
 EPAISSEUR_CONTOURS_ROUTE = 1
 COULEUR_CONTOURS_ROUTE = (255, 0, 255)  # BGR
 
-NB_ZONES = 3
-LOWER_LIGNE_JAUNE = np.array([15, 90, 150])
-UPPER_LIGNE_JAUNE = np.array([26, 220, 255])
-FILTRE_LIGNE_JAUNE = (LOWER_LIGNE_JAUNE, UPPER_LIGNE_JAUNE)
-MOTS_CLES_LIGNE_JAUNE = ("yellow strips that delimit road")
+NB_ZONES_LIGNES = 3
+BLUR_LIGNES = (15, 15)
+FILTRE_BRUIT_LIGNES = (7, 7)
+LOWER_LIGNES = np.array([15, 90, 150])
+UPPER_LIGNES = np.array([26, 220, 255])
+FILTRE_LIGNES = (LOWER_LIGNES, UPPER_LIGNES)
+MOTS_CLES_LIGNES = ("yellow strips that delimit road")
 EPAISSEUR_CONTOURS_LIGNES = 2
 COULEUR_CONTOURS_LIGNES = (255, 0, 0)  # BGR
 
@@ -62,23 +66,45 @@ def traiter_une_frame(frame, frame_size):
     """Détecte puis annote la zone, puis évalue et annote l'évaluation si activée."""
     frame_annotee = frame.copy()
 
-    # 1. Détection de la zone + annotations (contours et vecteur)
-    masques, contours = detecter_zones(NB_ZONES, FILTRE_LIGNE_JAUNE, frame, frame_size)
+    # Détection de la route + annotations
+    masques, contours = detecter_zones(
+        NB_ZONES_ROUTE,
+        FILTRE_ROUTE,
+        frame,
+        frame_size,
+        BLUR_ROUTE,
+        FILTRE_BRUIT_ROUTE,
+    )
+    frame_annotee = tracer_contours(
+        frame_annotee,
+        contours,
+        COULEUR_CONTOURS_ROUTE,
+        EPAISSEUR_CONTOURS_ROUTE,
+    )
+
+    # Détection des lignes jaunes + annotations
+    masques, contours = detecter_zones(
+        NB_ZONES_LIGNES,
+        FILTRE_LIGNES,
+        frame,
+        frame_size,
+        BLUR_LIGNES,
+        FILTRE_BRUIT_LIGNES,
+    )
     frame_annotee = tracer_contours(
         frame_annotee,
         contours,
         COULEUR_CONTOURS_LIGNES,
         EPAISSEUR_CONTOURS_LIGNES,
     )
-    frame_annotee = tracer_vecteurs_centres(frame_annotee, contours)
-
-    # 2. Évaluation de la détection + annotations (zones FP/FN et pourcentages)
+  
+    # Évaluation de la détection + annotations (zones FP/FN et pourcentages)
     if ACTIVER_EVALUATION:
         pourcentages, comparaison = evaluer_detection_masques(
             masques,
             frame,
             frame_size,
-            MOTS_CLES_LIGNE_JAUNE,
+            MOTS_CLES_LIGNES,
         )
         frame_annotee = dessiner_zones_fausses(
             frame_annotee,
