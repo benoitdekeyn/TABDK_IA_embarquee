@@ -226,8 +226,8 @@ def enregistrer_log_evaluation(
         writer.writerow([ts, comparaison.VP, comparaison.FP, comparaison.VN, comparaison.FN])
 
 
-def evaluer_detection_masques(
-    masques: Iterable[np.ndarray],
+def evaluer_detection_masque(
+    masque: np.ndarray,
     frame: np.ndarray,
     frame_size: tuple[int, int] | None,
     mots_cles: Iterable[str],
@@ -238,16 +238,10 @@ def evaluer_detection_masques(
     device: str | None = None,
 ) -> tuple[list[float | None], ResultatComparaison]:
     """
-    Évalue une liste de masques binaires par rapport au modèle de référence YOLOE,
+    Évalue un masque binaire (uint8, HxW) par rapport au modèle de référence YOLOE,
     enregistre les métriques dans le log CSV et retourne `(pourcentages, comparaison)`
     sans modifier la frame.
     """
-    h, w = frame.shape[:2]
-    masque_fusionne = np.zeros((h, w), dtype=np.uint8)
-    for m in masques:
-        if m is not None:
-            cv.bitwise_or(masque_fusionne, m, dst=masque_fusionne)
-
     masque_ref = masque_reference(
         frame,
         classes=mots_cles,
@@ -257,7 +251,7 @@ def evaluer_detection_masques(
         device=device,
         frame_size=frame_size,
     )
-    comparaison = comparer_masques(masque_fusionne, masque_ref)
+    comparaison = comparer_masques(masque, masque_ref)
     enregistrer_log_evaluation(comparaison, chemin_log=chemin_log)
     pourcentages = calculer_pourcentages_erreur(comparaison)
     return pourcentages, comparaison

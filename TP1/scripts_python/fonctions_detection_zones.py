@@ -13,7 +13,6 @@ def detecter_zones(
     n,
     filtre_hsv,
     frame,
-    frame_size,
     blur_size=(15, 15),
     morph_size=(7, 7),
     exclure_trous=False,
@@ -30,69 +29,89 @@ def detecter_zones(
     """
     lower, upper = filtre_hsv
 
+    # On floute l'image pour lisser les imperfections
+    # puis on convertit l'image en HSV et applique le filtrage HSV
+    # On obtient ainsi un masque binaire des zones correspondantes au filtre
     frame_lissee = cv.blur(frame, blur_size) if blur_size else frame
     hsv = cv.cvtColor(frame_lissee, cv.COLOR_BGR2HSV)
     masque_brut = cv.inRange(hsv, lower, upper)
 
+    # On dégage les zones détectées qui fonct moins
+    # que la taille minimale d'une zone isolée 
+    # définie par morph_size
     if morph_size:
         kernel = np.ones(morph_size, np.uint8)
         masque_nettoye = cv.morphologyEx(masque_brut, cv.MORPH_OPEN, kernel)
     else:
         masque_nettoye = masque_brut
 
-    w, h = frame_size
-    masques = []
+    masque = np.zeros_like(masque_nettoye)
     contours_resultat = []
 
-    if not exclure_trous:
-        contours, _ = cv.findContours(
-            masque_nettoye, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE
-        )
-        contours_gardes = sorted(contours, key=cv.contourArea, reverse=True)[:n]
+    # 2 mode de détourage de la zone : 
+    # - RETR_EXTERNAL : ne garde que les contours externes
+    # - RETR_CCOMP : permet de construire les contours des sous-zones (trous)
+    #                qui sont indiquée comme ne matchant pas le filtre HSV
+    #                dans une zone donnée qui matche le filtre HSV
+    if exclure_trous:
+        mode = cv.RETR_CCOMP
+    else:
+        mode = cv.RETR_EXTERNAL
 
-        for contour in contours_gardes:
-            masque_zone = np.zeros((h, w), dtype=np.uint8)
-            cv.drawContours(masque_zone, [contour], -1, 255, thickness=cv.FILLED)
-            masques.append(masque_zone)
-            contours_resultat.append(contour)
+    # On récupère les contours selon le mode choisi
+    contours, hierarchy = cv.findContours(masque_nettoye, mode, cv.CHAIN_APPROX_SIMPLE)
 
-        while len(contours_resultat) < n:
-            masques.append(None)
-            contours_resultat.append(None)
-        return masques, contours_resultat
-
-    # Mode exclure_trous=True : RETR_CCOMP (contours externes + trous enfants)
-    contours, hierarchy = cv.findContours(
-        masque_nettoye, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE
-    )
+    # On ne traite les contours que si on en a trouvé
     if hierarchy is not None:
-        h_arr = hierarchy[0]
-        indices_externes = [i for i in range(len(contours)) if h_arr[i][3] == -1]
+        # OpenCV retourne `hierarchy` avec une dimension en trop de forme (1, nb_contours, 4).
+        # Pour chaque contour i, h_arr[i] = [suivant, precedent, premier_enfant, parent] :
+        #   - [0] suivant        : indice du prochain contour au même niveau (-1 s'il n'y en a plus)
+        #   - [1] precedent      : indice du contour précédent au même niveau (-1 si aucun)
+        #   - [2] premier_enfant : indice du 1er trou à l'intérieur de ce contour (-1 si aucun trou)
+        #   - [3] parent         : indice du contour englobant (-1 si c'est un contour externe)
+
+        tableau_contours = hierarchy[0]
+
+        # On ne garde d'abord que les indices des contours externes (ceux sans parent : parent == -1)
+        indices_externes = []
+        for i in range(len(contours)):
+            if tableau_contours[i][3] == -1:
+                indices_externes.append(i)
+
+        # On trie ces contours externes du plus grand au plus petit en surface
         indices_gardes = sorted(
-            indices_externes, key=lambda i: cv.contourArea(contours[i]), reverse=True
-        )[:n]
+            indices_externes, 
+            key=lambda i: cv.contourArea(contours[i]),
+            reverse=True
+        )
+        # et on prend les n premiers
+        indices_gardes = indices_gardes[:n]
 
-        for idx in indices_gardes:
-            masque_zone = np.zeros((h, w), dtype=np.uint8)
-            cv.drawContours(masque_zone, [contours[idx]], -1, 255, thickness=cv.FILLED)
+        # Pour chacune des n plus grandes zones retenues :
+        for indice_externe in indices_gardes:
+            # 1. Remplissage du contour externe dans le masque global
+            cv.drawContours(masque, [contours[indice_externe]], -1, 255, thickness=cv.FILLED)
+            # Ajout du contour externe à la liste des contours à tracer
+            contours_resultat.append(contours[indice_externe])
 
-            # Ajouter le contour externe puis uniquement les trous internes >= aire_min_trous
-            contours_resultat.append(contours[idx])
-            enfant = h_arr[idx][2]
-            while enfant != -1:
-                if cv.contourArea(contours[enfant]) >= aire_min_trous:
-                    cv.drawContours(masque_zone, [contours[enfant]], -1, 0, thickness=cv.FILLED)
-                    contours_resultat.append(contours[enfant])
-                enfant = h_arr[enfant][0]
+            # 2. Parcours des trous détectés dans ce contour externe
+            # En RETR_EXTERNAL, le premier trou (h_arr[indice_externe][2]) vaut toujours -1.
+            trou = tableau_contours[indice_externe][2]
+            while trou != -1:
+                # Si le trou est assez grand (>= aire_min_trous)
+                if cv.contourArea(contours[trou]) >= aire_min_trous:
+                    # on le retire du masque
+                    cv.drawContours(masque, [contours[trou]], -1, 0, thickness=cv.FILLED)
+                    # et on l'ajoute à la liste des contours (pour le tracer ensuite)
+                    contours_resultat.append(contours[trou])
+                # Passer au trou suivant grâce à l'indice [0] (suivant) ; -1 = fin des trous
+                trou = tableau_contours[trou][0]
 
-            masques.append(masque_zone)
-
-    while len(masques) < n:
-        masques.append(None)
+    # Compléter la liste de contours jusqu'à n avec None si moins de n zones trouvées
     while len(contours_resultat) < n:
         contours_resultat.append(None)
 
-    return masques, contours_resultat
+    return masque, contours_resultat
 
 
 def contour_vers_centre(contour):

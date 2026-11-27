@@ -9,7 +9,7 @@ ou flux caméra IP en direct, utilisant :
 
 import numpy as np
 
-from fonctions_evaluation_detection import evaluer_detection_masques
+from fonctions_evaluation_detection import evaluer_detection_masque
 from fonctions_annotation_frame import (
     dessiner_pourcentages,
     dessiner_zones_fausses,
@@ -66,27 +66,25 @@ def traiter_une_frame(frame, frame_size):
     frame_annotee = frame.copy()
 
     # Détection des lignes jaunes + annotations
-    masques, contours = detecter_zones(
+    masque_lignes, contours_lignes = detecter_zones(
         NB_ZONES_LIGNES,
         FILTRE_LIGNES,
         frame,
-        frame_size,
         BLUR_LIGNES,
         FILTRE_BRUIT_LIGNES,
     )
     frame_annotee = tracer_contours(
         frame_annotee,
-        contours,
+        contours_lignes,
         COULEUR_CONTOURS_LIGNES,
         EPAISSEUR_CONTOURS_LIGNES,
     )
     
     # Détection de la route + annotations
-    masques, contours = detecter_zones(
+    masque_route, contours_route = detecter_zones(
         NB_ZONES_ROUTE,
         FILTRE_ROUTE,
         frame,
-        frame_size,
         BLUR_ROUTE,
         FILTRE_BRUIT_ROUTE,
         exclure_trous=True,
@@ -94,15 +92,15 @@ def traiter_une_frame(frame, frame_size):
     )
     frame_annotee = tracer_contours(
         frame_annotee,
-        contours,
+        contours_route,
         COULEUR_CONTOURS_ROUTE,
         EPAISSEUR_CONTOURS_ROUTE,
     )
   
     # Évaluation de la détection + annotations (zones FP/FN et pourcentages)
     if ACTIVER_EVALUATION:
-        pourcentages, comparaison = evaluer_detection_masques(
-            masques,
+        pourcentages, comparaison = evaluer_detection_masque(
+            masque_lignes,
             frame,
             frame_size,
             MOTS_CLES_LIGNES,

@@ -9,7 +9,7 @@ ou flux caméra IP en direct, utilisant :
 
 import numpy as np
 
-from fonctions_evaluation_detection import evaluer_detection_masques
+from fonctions_evaluation_detection import evaluer_detection_masque
 from fonctions_annotation_frame import (
     dessiner_pourcentages,
     dessiner_zones_fausses,
@@ -54,7 +54,7 @@ def traiter_une_frame(frame, frame_size):
     frame_annotee = frame.copy()
 
     # 1. Détection de la zone + annotations (contours et vecteur)
-    masques, contours = detecter_zones(NB_ZONES, FILTRE_BALLE_TENNIS, frame, frame_size)
+    masque, contours = detecter_zones(NB_ZONES, FILTRE_BALLE_TENNIS, frame)
     frame_annotee = tracer_contours(
         frame_annotee,
         contours,
@@ -65,8 +65,8 @@ def traiter_une_frame(frame, frame_size):
 
     # 2. Évaluation de la détection + annotations (zones FP/FN et pourcentages)
     if ACTIVER_EVALUATION:
-        pourcentages, comparaison = evaluer_detection_masques(
-            masques,
+        pourcentages, comparaison = evaluer_detection_masque(
+            masque,
             frame,
             frame_size,
             MOTS_CLES_BALLE_TENNIS,
