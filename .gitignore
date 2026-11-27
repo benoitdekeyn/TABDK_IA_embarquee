@@ -5,4 +5,6 @@
 .cache_openvino/
 logs_evaluation.csv
 
-
+**/rapport/**/*.aux
+**/rapport/**/*.log
+**/rapport/**/*.synctex.gz
