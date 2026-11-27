@@ -13,8 +13,7 @@ from fonctions_evaluation_detection import evaluer_detection_masques
 from fonctions_annotation_frame import (
     dessiner_pourcentages,
     dessiner_zones_fausses,
-    tracer_contours,
-    tracer_vecteurs_centres
+    tracer_contours
 )
 from fonctions_detection_zones import detecter_zones
 import player_live_camera as camera
@@ -27,16 +26,6 @@ ANNOTER_POURCENTAGES = True
 
 # --- Paramètres de détection ---
 
-NB_ZONES_ROUTE = 1
-BLUR_ROUTE = (1, 1)
-FILTRE_BRUIT_ROUTE = (20, 20)
-LOWER_ROUTE = np.array([0, 0, 50])
-UPPER_ROUTE = np.array([20, 70, 150])
-FILTRE_ROUTE = (LOWER_ROUTE, UPPER_ROUTE)
-MOTS_CLES_ROUTE = ("black of the road")
-EPAISSEUR_CONTOURS_ROUTE = 1
-COULEUR_CONTOURS_ROUTE = (255, 0, 255)  # BGR
-
 NB_ZONES_LIGNES = 3
 BLUR_LIGNES = (15, 15)
 FILTRE_BRUIT_LIGNES = (7, 7)
@@ -47,6 +36,16 @@ MOTS_CLES_LIGNES = ("yellow strips that delimit road")
 EPAISSEUR_CONTOURS_LIGNES = 2
 COULEUR_CONTOURS_LIGNES = (255, 0, 0)  # BGR
 
+NB_ZONES_ROUTE = 1
+BLUR_ROUTE = (5, 5)
+FILTRE_BRUIT_ROUTE = (5, 5)
+AIRE_MIN_TROUS_ROUTE = 200
+LOWER_ROUTE = np.array([0, 0, 50])
+UPPER_ROUTE = np.array([180, 90, 180])
+FILTRE_ROUTE = (LOWER_ROUTE, UPPER_ROUTE)
+MOTS_CLES_ROUTE = ("black of the road")
+EPAISSEUR_CONTOURS_ROUTE = 1
+COULEUR_CONTOURS_ROUTE = (255, 0, 255)  # BGR
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video_miniville.mp4"
@@ -66,22 +65,6 @@ def traiter_une_frame(frame, frame_size):
     """Détecte puis annote la zone, puis évalue et annote l'évaluation si activée."""
     frame_annotee = frame.copy()
 
-    # Détection de la route + annotations
-    masques, contours = detecter_zones(
-        NB_ZONES_ROUTE,
-        FILTRE_ROUTE,
-        frame,
-        frame_size,
-        BLUR_ROUTE,
-        FILTRE_BRUIT_ROUTE,
-    )
-    frame_annotee = tracer_contours(
-        frame_annotee,
-        contours,
-        COULEUR_CONTOURS_ROUTE,
-        EPAISSEUR_CONTOURS_ROUTE,
-    )
-
     # Détection des lignes jaunes + annotations
     masques, contours = detecter_zones(
         NB_ZONES_LIGNES,
@@ -96,6 +79,24 @@ def traiter_une_frame(frame, frame_size):
         contours,
         COULEUR_CONTOURS_LIGNES,
         EPAISSEUR_CONTOURS_LIGNES,
+    )
+    
+    # Détection de la route + annotations
+    masques, contours = detecter_zones(
+        NB_ZONES_ROUTE,
+        FILTRE_ROUTE,
+        frame,
+        frame_size,
+        BLUR_ROUTE,
+        FILTRE_BRUIT_ROUTE,
+        exclure_trous=True,
+        aire_min_trous=AIRE_MIN_TROUS_ROUTE,
+    )
+    frame_annotee = tracer_contours(
+        frame_annotee,
+        contours,
+        COULEUR_CONTOURS_ROUTE,
+        EPAISSEUR_CONTOURS_ROUTE,
     )
   
     # Évaluation de la détection + annotations (zones FP/FN et pourcentages)
