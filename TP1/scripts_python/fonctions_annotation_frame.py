@@ -11,9 +11,11 @@ import numpy as np
 
 
 def tracer_contours(frame, contours, couleur, epaisseur):
-    """Trace `contours` sur une copie de `frame` avec `couleur` (BGR) et `epaisseur`."""
+    """Trace les contours non nuls de `contours` sur une copie de `frame`."""
     sortie = frame.copy()
-    cv.drawContours(sortie, contours, -1, couleur, epaisseur)
+    contours_valides = [c for c in contours if c is not None]
+    if contours_valides:
+        cv.drawContours(sortie, contours_valides, -1, couleur, epaisseur)
     return sortie
 
 
@@ -26,17 +28,18 @@ def tracer_vecteurs_centres(
 ):
     """
     Dessine sur une copie de `frame` le centre de l'image et un vecteur (flèche)
-    allant du centre de la frame vers le centre de gravité de chaque contour de `contours`.
+    allant du centre de la frame vers le centre de gravité de chaque contour non nul.
     """
     sortie = frame.copy()
-    if not contours:
+    contours_valides = [c for c in contours if c is not None]
+    if not contours_valides:
         return sortie
 
     h, w = sortie.shape[:2]
     centre_frame = (int(w / 2), int(h / 2))
     cv.circle(sortie, centre_frame, 5, couleur_centre, -1)
 
-    for contour in contours:
+    for contour in contours_valides:
         moments = cv.moments(contour)
         if moments["m00"] == 0:
             continue

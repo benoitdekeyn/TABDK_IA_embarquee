@@ -137,7 +137,7 @@ def masque_reference(
 ) -> np.ndarray:
     """Génère le masque binaire de référence (uint8, HxW, valeurs 0 ou 255) via YOLOE."""
     h, w = frame.shape[:2]
-    classes_tuple = tuple(classes)
+    classes_tuple = (classes,) if isinstance(classes, str) else tuple(classes)
 
     imgsz_effectif = _resoudre_imgsz(imgsz, frame_size)
     device_demande = _choisir_device(device)
@@ -245,7 +245,8 @@ def evaluer_detection_masques(
     h, w = frame.shape[:2]
     masque_fusionne = np.zeros((h, w), dtype=np.uint8)
     for m in masques:
-        cv.bitwise_or(masque_fusionne, m, dst=masque_fusionne)
+        if m is not None:
+            cv.bitwise_or(masque_fusionne, m, dst=masque_fusionne)
 
     masque_ref = masque_reference(
         frame,

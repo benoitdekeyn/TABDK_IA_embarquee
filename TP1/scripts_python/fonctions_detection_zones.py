@@ -9,39 +9,47 @@ import cv2 as cv
 import numpy as np
 
 
-def detecter_zones(n, filtre_hsv, frame, frame_size):
+def detecter_zones(n, filtre_hsv, frame, frame_size, blur_size=(15, 15), morph_size=(7, 7)):
     """
-    Détecte les `n` plus grandes zones correspondant au filtre HSV `(lower, upper)`
+    Détecte jusqu'à `n` plus grandes zones correspondant au filtre HSV `(lower, upper)`
     dans `frame` (déjà de taille `frame_size`).
 
-    Si moins de `n` zones sont détectées, retourne deux listes vides `([], [])`.
-    Sinon retourne `(masques, contours)` triés par surface décroissante.
+    Retourne toujours `(masques, contours)` de longueur exacte `n`, triés par surface
+    décroissante ; les emplacements manquants (si moins de `n` zones sont trouvées)
+    contiennent `None`.
     """
     lower, upper = filtre_hsv
 
-    frame_lissee = cv.blur(frame, (15, 15))
+    frame_lissee = cv.blur(frame, blur_size) if blur_size else frame
     hsv = cv.cvtColor(frame_lissee, cv.COLOR_BGR2HSV)
     masque_brut = cv.inRange(hsv, lower, upper)
 
-    kernel = np.ones((7, 7), np.uint8)
-    masque_nettoye = cv.morphologyEx(masque_brut, cv.MORPH_OPEN, kernel)
+    if morph_size:
+        kernel = np.ones(morph_size, np.uint8)
+        masque_nettoye = cv.morphologyEx(masque_brut, cv.MORPH_OPEN, kernel)
+    else:
+        masque_nettoye = masque_brut
 
     contours, _ = cv.findContours(
         masque_nettoye, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE
     )
-    if len(contours) < n:
-        return [], []
-
     contours_gardes = sorted(contours, key=cv.contourArea, reverse=True)[:n]
 
     w, h = frame_size
     masques = []
+    contours_resultat = []
     for contour in contours_gardes:
         masque_zone = np.zeros((h, w), dtype=np.uint8)
         cv.drawContours(masque_zone, [contour], -1, 255, thickness=cv.FILLED)
         masques.append(masque_zone)
+        contours_resultat.append(contour)
 
-    return masques, list(contours_gardes)
+    # Compléter jusqu'à n avec None pour les zones non trouvées
+    while len(contours_resultat) < n:
+        masques.append(None)
+        contours_resultat.append(None)
+
+    return masques, contours_resultat
 
 
 def contour_vers_centre(contour):

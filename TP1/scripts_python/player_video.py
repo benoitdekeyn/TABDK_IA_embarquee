@@ -29,10 +29,68 @@ class _VideoPlayer:
     seek_frame_pending: bool = False
     stopped: bool = False
     pending_frame: object = None
+    raw_frame: object = None
+    last_display_frame: object = None
+    mouse_pos: tuple | None = None
+    mouse_callback_set: bool = False
     last_frame_time: float = 0.0
 
 
 _player: _VideoPlayer | None = None
+
+
+def _dessiner_hsv_curseur(player: _VideoPlayer):
+    """Retourne une copie de la frame affichée avec le HSV du pixel brut sous la souris."""
+    frame_affichee = player.last_display_frame.copy()
+    if player.mouse_pos is None or player.raw_frame is None:
+        return frame_affichee
+
+    x, y = player.mouse_pos
+    h, w = player.raw_frame.shape[:2]
+    if not (0 <= x < w and 0 <= y < h):
+        return frame_affichee
+
+    # Lire le HSV sur la frame brute (non annotee)
+    bgr = player.raw_frame[y : y + 1, x : x + 1]
+    hsv_px = cv.cvtColor(bgr, cv.COLOR_BGR2HSV)[0, 0]
+    texte = f"HSV: ({int(hsv_px[0])}, {int(hsv_px[1])}, {int(hsv_px[2])})"
+
+    police = cv.FONT_HERSHEY_SIMPLEX
+    echelle = 0.5
+    epaisseur = 1
+    (tw, th), _ = cv.getTextSize(texte, police, echelle, epaisseur)
+    marge = 4
+
+    # Positionner l'etiquette a cote du curseur en restant dans l'image
+    bx = x + 12 if x + 12 + tw + 2 * marge <= w else max(0, x - 12 - tw - 2 * marge)
+    by = y - 10 - th - 2 * marge if y - 10 - th - 2 * marge >= 0 else min(h - th - 2 * marge, y + 14)
+
+    cv.rectangle(
+        frame_affichee,
+        (bx, by),
+        (bx + tw + 2 * marge, by + th + 2 * marge),
+        (0, 0, 0),
+        -1,
+    )
+    cv.putText(
+        frame_affichee,
+        texte,
+        (bx + marge, by + marge + th),
+        police,
+        echelle,
+        (255, 255, 255),
+        epaisseur,
+        cv.LINE_AA,
+    )
+    return frame_affichee
+
+
+def _on_mouse(event, x, y, flags, param):
+    if _player is None or event != cv.EVENT_MOUSEMOVE:
+        return
+    _player.mouse_pos = (x, y)
+    if _player.paused and _player.last_display_frame is not None:
+        cv.imshow(WINDOW_NAME, _dessiner_hsv_curseur(_player))
 
 
 def _seek_video(player: _VideoPlayer, direction: int) -> bool:
@@ -115,7 +173,8 @@ def video_player_step() -> bool:
         return False
 
     while _player.paused and not _player.seek_frame_pending:
-        if not _handle_key(_player, cv.waitKeyEx(0)):
+        key = cv.waitKeyEx(20)
+        if key != -1 and not _handle_key(_player, key):
             return False
 
     _player.pending_frame = None
@@ -141,9 +200,11 @@ def video_player_step() -> bool:
         while _player.next_frame_time <= frame_time:
             _player.next_frame_time += _player.frame_interval
 
-        _player.pending_frame = cv.resize(
+        resized = cv.resize(
             frame, _player.frame_size, interpolation=cv.INTER_AREA
         )
+        _player.pending_frame = resized
+        _player.raw_frame = resized
         _player.last_frame_time = frame_time
         return True
 
@@ -163,7 +224,11 @@ def update_window(frame) -> bool:
     if _player is None:
         return False
 
-    cv.imshow(WINDOW_NAME, frame)
+    _player.last_display_frame = frame
+    cv.imshow(WINDOW_NAME, _dessiner_hsv_curseur(_player))
+    if not _player.mouse_callback_set:
+        cv.setMouseCallback(WINDOW_NAME, _on_mouse)
+        _player.mouse_callback_set = True
     if _player.paused:
         key = cv.waitKeyEx(1)
     else:
