@@ -3,10 +3,18 @@ Lecteur vidéo pilotable (clavier : q quitter, Espace pause, flèches ←/→ ±
 """
 
 import math
+from pathlib import Path
 import time
 from dataclasses import dataclass
 
 import cv2 as cv
+
+from fonctions_evaluation_detection import (
+    definir_fournisseur_horodatage,
+    finaliser_log_evaluation,
+    formater_temps_video,
+    nouveau_fichier_log,
+)
 
 KEY_LEFT = 2424832
 KEY_RIGHT = 2555904
@@ -23,7 +31,7 @@ class _VideoPlayer:
     frame_interval: float
     frame_index: int
     next_frame_time: float
-    playback_start: float
+    playback_start: float | None = None
     paused: bool = False
     pause_start: float = 0.0
     seek_frame_pending: bool = False
@@ -164,8 +172,20 @@ def charger_video(video_path, frame_size, frame_rate, time_interval):
         frame_interval=1.0 / min(video_fps, frame_rate),
         frame_index=start_frame,
         next_frame_time=0.0,
-        playback_start=time.perf_counter(),
+        playback_start=None,
     )
+
+    # Initialiser un nouveau fichier de log horodaté pour cette session vidéo
+    nouveau_fichier_log(Path(video_path).stem)
+    definir_fournisseur_horodatage(get_video_timestamp)
+
+
+def get_video_timestamp() -> str:
+    """Retourne l'horodatage courant dans la vidéo au format `MM-SS-mmm` (ex. `00-12-488`)."""
+    if _player is None:
+        return "00-00-000"
+    temps_sec = max(0.0, (_player.frame_index - 1) / _player.video_fps)
+    return formater_temps_video(temps_sec)
 
 
 def video_player_step() -> bool:
@@ -189,11 +209,15 @@ def video_player_step() -> bool:
 
         frame_time = (_player.frame_index - _player.start_frame) / _player.video_fps
         _player.frame_index += 1
-        elapsed = time.perf_counter() - _player.playback_start
+        elapsed = (
+            0.0
+            if _player.playback_start is None
+            else time.perf_counter() - _player.playback_start
+        )
 
         if not show_seeked and (
             frame_time < _player.next_frame_time
-            or (_player.frame_index > _player.start_frame + 1 and frame_time < elapsed)
+            or (_player.playback_start is not None and frame_time < elapsed)
         ):
             continue
 
@@ -224,6 +248,11 @@ def update_window(frame) -> bool:
     if _player is None:
         return False
 
+    # Démarrer l'horloge temps réel seulement après le traitement de la 1re frame
+    # (évite de sauter 1-2s de vidéo pendant le chargement initial du modèle GPU)
+    if _player.playback_start is None:
+        _player.playback_start = time.perf_counter() - _player.last_frame_time
+
     _player.last_display_frame = frame
     cv.imshow(WINDOW_NAME, _dessiner_hsv_curseur(_player))
     if not _player.mouse_callback_set:
@@ -245,4 +274,6 @@ def fermer_video():
     if _player is not None:
         _player.stream.release()
         _player = None
+        finaliser_log_evaluation()
+    definir_fournisseur_horodatage(None)
     cv.destroyAllWindows()

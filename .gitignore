@@ -9,3 +9,4 @@ logs_evaluation.csv
 **/rapport/**/*.log
 **/rapport/**/*.synctex.gz
 /temp
+/TP1/scripts_python/logs

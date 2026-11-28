@@ -21,7 +21,7 @@ import player_live_camera as camera
 import player_video as video
 
 # --- Paramètres de détection (balle de tennis) ---
-NB_ZONES = 3
+NB_ZONES = 1
 LOWER_BALLE_TENNIS = np.array([18, 150, 75])
 UPPER_BALLE_TENNIS = np.array([35, 255, 255])
 FILTRE_BALLE_TENNIS = (LOWER_BALLE_TENNIS, UPPER_BALLE_TENNIS)
@@ -30,7 +30,7 @@ BLUR_BALLE_TENNIS = (15, 15)
 FILTRE_BRUIT_BALLE_TENNIS = (20, 20)
 
 COULEUR_CONTOUR = (255, 255, 0)  # Cyan (BGR)
-EPAISSEUR_CONTOUR = 2
+EPAISSEUR_CONTOUR = 1
 
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"

@@ -166,15 +166,14 @@ def dessiner_zones_fausses(
     return sortie
 
 
-def dessiner_pourcentages(frame, pourcentages):
+def dessiner_pourcentages(frame, metriques):
     """
-    Affiche sur une copie de `frame` les 2 pourcentages `[pct_fn, pct_fp]` :
-    - !Pos = pct_fp
-    - !Neg = pct_fn
+    Affiche sur une copie de `frame` la sensibilité et la spécificité
+    `[sensibilite, specificite]` (ratios à 3 décimales).
     """
-    pct_fn, pct_fp = pourcentages
-    txt_faux_pos = f"{pct_fp:.2f}%" if pct_fp is not None else "N/A"
-    txt_faux_neg = f"{pct_fn:.2f}%" if pct_fn is not None else "N/A"
+    sensibilite, specificite = metriques
+    txt_sens = f"{sensibilite:.3f}" if sensibilite is not None else "N/A"
+    txt_spec = f"{specificite:.3f}" if specificite is not None else "N/A"
 
     sortie = frame.copy()
     h, w = sortie.shape[:2]
@@ -184,8 +183,8 @@ def dessiner_pourcentages(frame, pourcentages):
     police = cv.FONT_HERSHEY_SIMPLEX
 
     lignes = [
-        f"!Pos: {txt_faux_pos}",
-        f"!Neg: {txt_faux_neg}",
+        f"Sens: {txt_sens}",
+        f"Spec: {txt_spec}",
     ]
 
     marge = 6

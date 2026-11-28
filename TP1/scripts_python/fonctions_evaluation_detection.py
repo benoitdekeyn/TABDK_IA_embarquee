@@ -27,6 +27,34 @@ import numpy as np
 
 _MODELE_CACHE: dict[tuple[str, tuple[str, ...], int | tuple[int, int], str], tuple[object, str]] = {}
 _DOSSIER_CACHE_OV = Path(__file__).resolve().parent / ".cache_openvino"
+_DOSSIER_LOGS = Path(__file__).resolve().parent / "logs"
+_LOG_COURANT: Path | None = None
+_FOURNISSEUR_HORODATAGE = None
+
+
+def formater_temps_video(secondes: float) -> str:
+    """Formate un temps vidéo en secondes au format `MM-SS-mmm` (ex. `00-12-488`)."""
+    total_ms = max(0, int(round(secondes * 1000)))
+    minutes, reste_ms = divmod(total_ms, 60_000)
+    secs, ms = divmod(reste_ms, 1000)
+    return f"{minutes:02d}-{secs:02d}-{ms:03d}"
+
+
+def nouveau_fichier_log(nom_source: str) -> Path:
+    """
+    Crée un nouveau chemin de fichier de log CSV dans `TP1/scripts_python/logs/`
+    au format `MM-DD-YYYY_HHhMMmSSs_<nom_source>.csv` et le définit comme log courant.
+    """
+    global _LOG_COURANT
+    horodatage_fichier = datetime.now().strftime("%m-%d-%Y_%Hh%Mm%Ss")
+    _LOG_COURANT = _DOSSIER_LOGS / f"{horodatage_fichier}_{nom_source}.csv"
+    return _LOG_COURANT
+
+
+def definir_fournisseur_horodatage(fournisseur) -> None:
+    """Définit (ou réinitialise avec None) la fonction fournissant l'horodatage vidéo."""
+    global _FOURNISSEUR_HORODATAGE
+    _FOURNISSEUR_HORODATAGE = fournisseur
 
 
 @dataclass(frozen=True)
@@ -194,36 +222,98 @@ def comparer_masques(
     )
 
 
-def calculer_pourcentages_erreur(comparaison: ResultatComparaison) -> list[float | None]:
+def calculer_sensibilite_specificite(comparaison: ResultatComparaison) -> list[float | None]:
     """
-    Retourne `[pct_faux_negatifs, pct_faux_positifs]` rapportés à la taille réelle (FN + VP),
-    ou `[None, None]` si FN + VP == 0.
+    Calcule les 2 ratios :
+    - sensibilité = VP / (VP + FN)  (ou None si VP + FN == 0)
+    - spécificité = VN / (VN + FP)  (ou None si VN + FP == 0)
+    Retourne `[sensibilite, specificite]`.
     """
-    taille_zone = comparaison.FN + comparaison.VP
-    if taille_zone <= 0:
-        return [None, None]
-    return [
-        100.0 * comparaison.FN / taille_zone,
-        100.0 * comparaison.FP / taille_zone,
-    ]
+    denom_sens = comparaison.VP + comparaison.FN
+    denom_spec = comparaison.VN + comparaison.FP
+    sensibilite = comparaison.VP / denom_sens if denom_sens > 0 else None
+    specificite = comparaison.VN / denom_spec if denom_spec > 0 else None
+    return [sensibilite, specificite]
 
 
 def enregistrer_log_evaluation(
     comparaison: ResultatComparaison,
-    chemin_log: str | Path = "logs_evaluation.csv",
+    chemin_log: str | Path | None = None,
     horodatage: str | None = None,
 ) -> None:
-    """Ajoute une ligne horodatée (VP, FP, VN, FN) dans le fichier CSV."""
-    ts = horodatage or datetime.now().isoformat(timespec="milliseconds")
-    fichier_log = Path(chemin_log)
+    """
+    Ajoute une ligne horodatée (temps vidéo `MM-SS-mmm` si disponible, sinon date/heure
+    sans 'T', VP, FP, VN, FN, sensibilite et specificite à 3 décimales) dans le CSV.
+    """
+    if horodatage is not None:
+        ts = horodatage.replace("T", " ")
+    elif _FOURNISSEUR_HORODATAGE is not None:
+        ts = _FOURNISSEUR_HORODATAGE()
+    else:
+        ts = datetime.now().isoformat(timespec="milliseconds").replace("T", " ")
+
+    sensibilite, specificite = calculer_sensibilite_specificite(comparaison)
+    txt_sens = f"{sensibilite:.3f}" if sensibilite is not None else "N/A"
+    txt_spec = f"{specificite:.3f}" if specificite is not None else "N/A"
+
+    if chemin_log is not None:
+        fichier_log = Path(chemin_log)
+    else:
+        fichier_log = _LOG_COURANT or nouveau_fichier_log("evaluation")
+
     fichier_log.parent.mkdir(parents=True, exist_ok=True)
     fichier_existe = fichier_log.exists() and fichier_log.stat().st_size > 0
 
     with fichier_log.open("a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if not fichier_existe:
-            writer.writerow(["horodatage", "VP", "FP", "VN", "FN"])
-        writer.writerow([ts, comparaison.VP, comparaison.FP, comparaison.VN, comparaison.FN])
+            writer.writerow(
+                ["horodatage", "VP", "FP", "VN", "FN", "sensibilite", "specificite"]
+            )
+        writer.writerow(
+            [ts, comparaison.VP, comparaison.FP, comparaison.VN, comparaison.FN, txt_sens, txt_spec]
+        )
+
+
+def finaliser_log_evaluation(chemin_log: str | Path | None = None) -> None:
+    """
+    Ajoute en dernière ligne du fichier CSV une ligne `moyennes` contenant la moyenne
+    de chaque colonne (VP, FP, VN, FN à 2 décimales ; sensibilite, specificite à 3 décimales).
+    Les valeurs `N/A` sont ignorées dans le calcul des moyennes.
+    """
+    fichier_log = Path(chemin_log) if chemin_log is not None else _LOG_COURANT
+    if fichier_log is None or not fichier_log.exists() or fichier_log.stat().st_size == 0:
+        return
+
+    with fichier_log.open("r", newline="", encoding="utf-8") as f:
+        lignes = list(csv.reader(f))
+
+    if len(lignes) <= 1 or lignes[-1][0] == "moyennes":
+        return
+
+    valeurs: list[list[float]] = [[] for _ in range(6)]
+    for ligne in lignes[1:]:
+        if len(ligne) < 7 or ligne[0] == "moyennes":
+            continue
+        for i in range(6):
+            txt = ligne[i + 1]
+            if txt != "N/A" and txt != "":
+                valeurs[i].append(float(txt))
+
+    if not any(valeurs):
+        return
+
+    ligne_moyennes = ["moyennes"]
+    for i, col in enumerate(valeurs):
+        if not col:
+            ligne_moyennes.append("N/A")
+        else:
+            moy = sum(col) / len(col)
+            # Entier arrondi pour VP/FP/VN/FN, 3 décimales pour sensibilité/spécificité
+            ligne_moyennes.append(str(round(moy)) if i < 4 else f"{moy:.3f}")
+
+    with fichier_log.open("a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow(ligne_moyennes)
 
 
 def evaluer_detection_masque(
@@ -231,7 +321,7 @@ def evaluer_detection_masque(
     frame: np.ndarray,
     frame_size: tuple[int, int] | None,
     mots_cles: Iterable[str],
-    chemin_log: str | Path = "logs_evaluation.csv",
+    chemin_log: str | Path | None = None,
     conf: float = 0.10,
     imgsz: int | tuple[int, int] = 640,
     model_name: str = "yoloe-11l-seg.pt",
@@ -239,7 +329,7 @@ def evaluer_detection_masque(
 ) -> tuple[list[float | None], ResultatComparaison]:
     """
     Évalue un masque binaire (uint8, HxW) par rapport au modèle de référence YOLOE,
-    enregistre les métriques dans le log CSV et retourne `(pourcentages, comparaison)`
+    enregistre les métriques dans le log CSV et retourne `([sensibilite, specificite], comparaison)`
     sans modifier la frame.
     """
     masque_ref = masque_reference(
@@ -253,5 +343,5 @@ def evaluer_detection_masque(
     )
     comparaison = comparer_masques(masque, masque_ref)
     enregistrer_log_evaluation(comparaison, chemin_log=chemin_log)
-    pourcentages = calculer_pourcentages_erreur(comparaison)
-    return pourcentages, comparaison
+    metriques = calculer_sensibilite_specificite(comparaison)
+    return metriques, comparaison
