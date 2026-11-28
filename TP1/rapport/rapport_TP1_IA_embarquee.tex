@@ -13,13 +13,15 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{array}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
 
-% Macro pratique pour repérer les éléments à compléter (à supprimer avant le rendu final)
-\newcommand{\todo}[1]{\textcolor{red}{\textbf{[À COMPLÉTER : #1]}}}
+% Macro pratique pour repérer les parties à rédiger (à supprimer avant le rendu final)
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[À RÉDIGER : #1]}}}
 
 \begin{document}
 
-\title{Détection d'objets et de voie par segmentation couleur HSV pour la navigation embarquée : évaluation objective et génération de consigne}
+\title{Détection d'objets et de voie par segmentation couleur HSV pour la navigation embarquée : évaluation et génération de consigne}
 
 \author{\IEEEauthorblockN{1\textsuperscript{er} Prénom Nom}
 \IEEEauthorblockA{\textit{Département / École} \\
@@ -37,53 +39,55 @@ prenom.nom@etablissement.fr}
 \maketitle
 
 \begin{abstract}
-\todo{Rédiger en dernier (100 à 150 mots). Résumer le contexte (vision embarquée légère par segmentation HSV), les deux cas d'étude (balle de tennis et mini-ville), la méthode d'évaluation objective (comparaison pixel à pixel) ainsi que la démarche d'estimation de consigne et ses principales limites. Ne pas mettre de formules mathématiques, de symboles spéciaux ni de notes de bas de page dans le résumé.}
+\todo{Rédiger en dernier (100 à 150 mots). Résumer le contexte (segmentation couleur HSV temps réel pour la vision embarquée), les deux applications (balle de tennis évaluée quantitativement, route et lignes en mini-ville), ainsi que l'estimation de la consigne de navigation et ses limites. Aucune formule mathématique ni note de bas de page.}
 \end{abstract}
 
 \begin{IEEEkeywords}
-vision embarquée, segmentation couleur, espace HSV, morphologie mathématique, évaluation de détection, suivi de voie
+vision embarquée, segmentation couleur, espace HSV, morphologie mathématique, sensibilité, spécificité, suivi de voie
 \end{IEEEkeywords}
 
 % ============================================================================
 \section{Introduction}
 % ============================================================================
-\todo{Présenter brièvement le contexte de la vision par ordinateur sur systèmes embarqués (contrainte temps réel et ressources limitées, intérêt des méthodes classiques légères comme le seuillage couleur par rapport aux réseaux profonds).}
-
-\todo{Annoncer les objectifs du travail pratique : (1) détecter et centrer une balle de tennis dans un flux vidéo à l'aide de paramètres HSV fixes, (2) segmenter la chaussée et les lignes de délimitation dans une maquette de mini-ville dans trois situations représentatives (ligne droite, virage, carrefour), (3) évaluer objectivement la qualité des détections, et (4) estimer une consigne de direction pour un robot en analysant ses limites.}
+\todo{Contexte : vision embarquée à faible coût de calcul par segmentation couleur (HSV) vs approches neuronales lourdes. Annoncer les objectifs du TP : (1) détection et centrage d'une balle de tennis avec évaluation quantitative, (2) segmentation de la route et des lignes jaunes en mini-ville sur 3 situations (ligne droite, virage, carrefour) avec paramètres fixes, (3) calcul d'une consigne de navigation et analyse critique de ses limites.}
 
 % ============================================================================
 \section{Méthodologie de détection et d'évaluation}
 % ============================================================================
 
-\subsection{Prétraitement et segmentation dans l'espace HSV}
-\todo{Justifier le passage de l'espace BGR à l'espace HSV (Teinte H, Saturation S, Valeur V) : séparation de l'information chromatique et de la luminosité, meilleure robustesse aux variations d'éclairage (s'appuyer sur les observations du notebook de prise en main).}
+\subsection{Environnement de test et réglage des filtres HSV}
+\todo{Mentionner brièvement (1 paragraphe max, de manière concise) que l'application traite aussi bien des vidéos locales qu'un flux caméra IP. Mettre surtout en avant les deux fonctionnalités du lecteur vidéo qui ont guidé la démarche : (1) contrôle de lecture (play/pause, avance/recul $\pm 1\text{ s}$) pour inspecter précisément les images problématiques, et (2) sonde HSV au curseur affichant les valeurs $(H, S, V)$ du pixel brut (sans annotations) sous la souris afin d'ajuster rapidement les bornes fixes des filtres.}
 
-La chaîne de traitement générique implémentée pour extraire les zones d'intérêt comporte cinq étapes successives :
-\begin{enumerate}
-    \item \emph{Lissage spatial} par filtre moyenneur (\texttt{cv.blur}) afin d'atténuer le bruit haute fréquence et d'homogénéiser les teintes.
-    \item \emph{Conversion colorimétrique} BGR vers HSV et \emph{seuillage binaire} (\texttt{cv.inRange}) à l'aide de bornes fixes $[H_{\min}, S_{\min}, V_{\min}]$ et $[H_{\max}, S_{\max}, V_{\max}]$.
-    \item \emph{Ouverture morphologique} (\texttt{cv.MORPH\_OPEN}) avec un élément structurant rectangulaire pour éliminer les pixels isolés et les petits faux positifs.
-    \item \emph{Extraction des contours} (\texttt{cv.findContours}) et conservation des $n$ plus grandes composantes connexes triées par aire décroissante.
-    \item \emph{Gestion optionnelle des trous internes} : lorsque les marquages au sol (passages piétons, lignes blanches) créent des cavités au sein de la chaussée, le mode hiérarchique \texttt{cv.RETR\_CCOMP} permet d'exclure du masque tout trou d'aire supérieure à un seuil minimal $A_{\min}$, tout en rebouchant le bruit résiduel.
-\end{enumerate}
+\subsection{Chaîne de segmentation HSV et débruitage}
+\todo{Justifier le choix de l'espace HSV (Teinte $H$, Saturation $S$, Luminosité/Valeur $V$) par rapport au BGR \cite{b1}, puis détailler le rôle de chaque étape :
+(1) Lissage par flou moyenneur (\texttt{cv.blur}) pour atténuer le bruit pixel à pixel \cite{b2} ;
+(2) Seuillage fixe (\texttt{cv.inRange}) \cite{b1} ;
+(3) Ouverture morphologique (\texttt{cv.MORPH\_OPEN} : érosion puis dilatation) pour éliminer les petits grains isolés sans réduire la taille des zones principales \cite{b3} ;
+(4) Extraction des contours (\texttt{cv.findContours}) \cite{b4} et sélection des $n$ plus grandes zones en aire pour filtrer les taches parasites restantes.}
 
-\subsection{Protocole d'évaluation objective}
-Pour quantifier objectivement la qualité d'un masque binaire prédit $M_{\mathrm{pred}}$ par rapport à un masque de vérité terrain $M_{\mathrm{ref}}$, une comparaison pixel à pixel est effectuée afin de dénombrer les vrais positifs ($\mathrm{VP}$), faux positifs ($\mathrm{FP}$), vrais négatifs ($\mathrm{VN}$) et faux négatifs ($\mathrm{FN}$). À partir de cette matrice de confusion, nous évaluons les indicateurs standards de segmentation :
+\begin{figure}[htbp]
+\centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.1cm}\todo{Optionnel : capture avant/après débruitage (ouverture morphologique + sélection des $n$ plus grandes zones) pour illustrer la suppression des petits grains.}\vspace{1.1cm}}}}
+\caption{Illustration de l'impact du débruitage morphologique et du filtrage par aire sur la segmentation.}
+\label{fig:debruitage}
+\end{figure}
+
+\subsection{Protocole d'évaluation quantitative}
+\todo{Expliquer le principe de comparaison pixel à pixel entre le masque HSV prédit et un masque de référence généré par le modèle open-vocabulary YOLOE (\texttt{yoloe-11l-seg}) \cite{b6}, aboutissant aux compteurs $\mathrm{VP}, \mathrm{FP}, \mathrm{VN}, \mathrm{FN}$ enregistrés pour chaque image dans un fichier CSV avec calcul des moyennes finales.}
+
+Les performances de détection sont mesurées à l'aide de la \emph{sensibilité} (taux de vrais positifs) et de la \emph{spécificité} (taux de vrais négatifs) \cite{b7} :
 \begin{align}
-    \mathrm{Pr\acute{e}c.} &= \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FP}}, &
-    \mathrm{Rappel} &= \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FN}}, \label{eq:prec_rec} \\
-    \mathrm{F1} &= \frac{2\,\mathrm{VP}}{2\,\mathrm{VP} + \mathrm{FP} + \mathrm{FN}}, &
-    \mathrm{IoU} &= \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FP} + \mathrm{FN}}. \label{eq:f1_iou}
+    \mathrm{Sensibilit\acute{e}} &= \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FN}}, &
+    \mathrm{Sp\acute{e}cificit\acute{e}} &= \frac{\mathrm{VN}}{\mathrm{VN} + \mathrm{FP}}. \label{eq:sens_spec}
 \end{align}
 
-\todo{Expliquer comment $M_{\mathrm{ref}}$ est obtenu : modèle de segmentation open-vocabulary YOLOE (\texttt{yoloe-11l-seg}) guidé par mots-clés \cite{b2} pour automatiser l'évaluation sur toute une séquence vidéo, et/ou détourage manuel sur des images clés de la mini-ville. Discuter d'emblée l'intérêt et les biais potentiels d'une vérité terrain produite par un modèle neuronal.}
+\todo{Préciser dès ici le périmètre de cette évaluation : YOLOE segmente de manière fiable la balle de tennis, mais s'est révélé peu performant sur la chaussée et les marquages d'une maquette de mini-ville. L'évaluation chiffrée est donc menée sur la balle de tennis, tandis que la mini-ville est évaluée visuellement sur les trois situations.}
 
 % ============================================================================
 \section{Application 1 : Détection et centrage d'une balle de tennis}
 % ============================================================================
 
-\subsection{Paramétrage et consigne de centrage}
-Les paramètres fixes retenus pour la segmentation de la balle de tennis sont synthétisés dans le Tableau~\ref{tab:params_balle}. \todo{Justifier brièvement le choix de la plage de teinte jaune-vert, de la saturation élevée et de la taille des noyaux de flou et d'ouverture (ainsi que le choix de $n$).}
+\subsection{Paramètres fixes et consigne de centrage}
+\todo{Expliquer comment les bornes HSV (Tableau~\ref{tab:params_balle}) ont été réglées à l'aide de la sonde curseur et commenter la consigne de centrage (vecteur du centre image vers le barycentre du contour détecté).}
 
 \begin{table}[htbp]
 \caption{Paramètres fixes utilisés pour la détection de la balle de tennis}
@@ -96,32 +100,28 @@ Borne HSV basse $(H, S, V)$ & $(18,\; 150,\; 75)$ \\
 Borne HSV haute $(H, S, V)$ & $(35,\; 255,\; 255)$ \\
 Noyau de flou (\texttt{cv.blur}) & $15 \times 15$ px \\
 Ouverture morphologique & $20 \times 20$ px \\
-Nombre max. de zones ($n$) & $3$ \todo{1 ou 3 ?} \\
+Nombre max. de zones ($n$) & $3$ \todo{vérifier 1 ou 3} \\
 \hline
 \end{tabular}
 \label{tab:params_balle}
 \end{center}
 \end{table}
 
-La consigne de centrage est calculée à partir du barycentre $(c_x, c_y)$ du contour détecté (via les moments géométriques d'ordre 0 et 1) et représentée graphiquement par un vecteur reliant le centre de l'image au centre de la balle.
-
-\subsection{Résultats et analyse critique}
+\subsection{Résultats quantitatifs et analyse critique}
 \begin{figure}[htbp]
-\centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.4cm}\todo{Insérer capture annotée de la balle de tennis (contour cyan, vecteur de centrage, zones FP en rouge et FN en vert).}\vspace{1.4cm}}}}
-\caption{Exemple de détection de la balle de tennis avec vecteur de centrage et superposition des faux positifs (rouge) et faux négatifs (vert).}
+\centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.3cm}\todo{Insérer capture annotée de la balle de tennis (contour cyan, vecteur de centrage, superposition FP rouge / FN vert et indicateurs).}\vspace{1.3cm}}}}
+\caption{Détection de la balle de tennis, vecteur de centrage et visualisation des faux positifs (rouge) et faux négatifs (vert).}
 \label{fig:balle}
 \end{figure}
 
-\todo{Présenter les résultats chiffrés issus de \texttt{logs\_evaluation.csv} (moyenne et écart-type de la Précision, du Rappel, du F1-score et de l'IoU sur la séquence vidéo) en commentant la Fig.~\ref{fig:balle}.}
-
-\todo{Analyser pourquoi la détection fonctionne bien (teinte jaune-vert très saturée, bon contraste) et expliquer les causes des erreurs observées : face ombragée de la balle (FN car $V < 75$ ou $S < 150$), reflets spéculaires, flou de mouvement, objets jaunes en arrière-plan (FP), et imprécisions éventuelles du masque de référence YOLOE.}
+\todo{Reporter les moyennes de sensibilité et de spécificité issues du fichier CSV (éventuellement dans un court tableau ou dans le texte) en commentant la Fig.~\ref{fig:balle}. Expliquer pourquoi la spécificité est très élevée (la balle occupe une faible fraction de l'image, donc $\mathrm{VN} \gg \mathrm{FP}$) et analyser les causes des FN/FP (ombres propres, reflets, flou de mouvement, fond jaune, imperfections ponctuelles de YOLOE).}
 
 % ============================================================================
-\section{Application 2 : Détection de la route et des lignes en mini-ville}
+\section{Application 2 : Détection route et lignes en mini-ville}
 % ============================================================================
 
-\subsection{Paramètres fixes pour la route et les lignes}
-Deux filtres HSV fixes et indépendants sont appliqués à chaque image de la séquence mini-ville (résolution $1280 \times 720$ px). Le Tableau~\ref{tab:params_miniville} regroupe l'ensemble des paramètres retenus. Pour la chaussée, la teinte $H$ couvre toute la plage $[0, 180]$ car le revêtement sombre est achromatique : la discrimination repose principalement sur une faible saturation ($S \le 90$) et une luminosité intermédiaire ($50 \le V \le 180$). L'option d'exclusion des trous internes ($A_{\min} = 200\text{ px}^2$) permet de préserver la découpe des passages piétons et marquages blancs.
+\subsection{Paramètres fixes et spécificités de la chaussée}
+\todo{Présenter les paramètres fixes du Tableau~\ref{tab:params_miniville} pour les deux zones. Insister sur la difficulté propre à la route : comme elle est grise/noire (achromatique), la teinte $H$ couvre toute la plage $[0, 180]$ et la saturation $S$ reste globalement faible (avec de légères hausses possibles selon l'éclairage). La discrimination face aux marquages blancs (passages piétons, flèches) repose donc surtout sur la luminosité $V$, mais les reflets sur le revêtement obligent à remonter $V_{\max}$ à $180$. Expliquer que la sélection de la plus grande zone ($n=1$) est déterminante car la chaussée forme la plus vaste surface connexe de l'image.}
 
 \begin{table}[htbp]
 \caption{Paramètres fixes de détection pour la mini-ville}
@@ -143,66 +143,50 @@ Exclusion trous & Non & Oui ($200\text{ px}^2$) \\
 \end{center}
 \end{table}
 
-\subsection{Comportement dans les trois situations de conduite}
+\todo{Justifier brièvement (en 3--4 lignes) l'ajout de la hiérarchie de contours (\texttt{cv.RETR\_CCOMP}) \cite{b5} pour exclure les trous internes (passages piétons, flèches) : lorsqu'une flèche blanche touche le bord inférieur de l'image, le noir de la route ne reboucle pas en dessous et le contour externe la contourne déjà naturellement ; l'exclusion des trous d'aire $\ge 200\text{ px}^2$ assure simplement un comportement cohérent lorsque le marquage est totalement isolé au milieu de la chaussée.}
+
+\subsection{Validation visuelle dans les trois situations}
 \begin{figure*}[htbp]
 \centering
-\subfloat[Ligne droite (2 lignes visibles)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.2cm}\todo{Capture ligne droite}\vspace{1.2cm}}}\label{fig:mv_droite}}
+\subfloat[Ligne droite (2 lignes visibles)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture ligne droite}\vspace{1.1cm}}}\label{fig:mv_droite}}
 \hfil
-\subfloat[Virage (1 ligne visible)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.2cm}\todo{Capture virage}\vspace{1.2cm}}}\label{fig:mv_virage}}
+\subfloat[Virage (1 ligne visible)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture virage}\vspace{1.1cm}}}\label{fig:mv_virage}}
 \hfil
-\subfloat[Carrefour (passages piétons)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.2cm}\todo{Capture carrefour}\vspace{1.2cm}}}\label{fig:mv_carrefour}}
-\caption{Résultats de la détection simultanée de la route (magenta) et des lignes de délimitation (orange) avec les mêmes paramètres HSV fixes dans les trois situations étudiées.}
+\subfloat[Carrefour (passages piétons)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture carrefour}\vspace{1.1cm}}}\label{fig:mv_carrefour}}
+\caption{Segmentation simultanée de la route (magenta) et des lignes jaunes (orange) avec des paramètres HSV fixes dans les trois situations de la mini-ville.}
 \label{fig:miniville_3sit}
 \end{figure*}
 
-\todo{Commenter la Fig.~\ref{fig:miniville_3sit} pour chacune des trois situations : (a) ligne droite avec les deux lignes jaunes bien continues, (b) virage où une seule ligne reste visible dans le champ de la caméra, (c) carrefour où les lignes sont courbées/interrompues et où les passages piétons créent des trous dans le masque de la route.}
-
-\subsection{Évaluation quantitative et discussion des limites}
-\begin{table}[htbp]
-\caption{Évaluation quantitative de la détection sur la mini-ville}
-\begin{center}
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{|l|c|c|c|c|}
-\hline
-\textbf{Zone (situation)} & \textbf{Préc.} & \textbf{Rappel} & \textbf{F1} & \textbf{IoU} \\
-\hline
-Lignes jaunes (droite) & -- & -- & -- & -- \\
-Surface route (droite) & -- & -- & -- & -- \\
-Lignes jaunes (virage) & -- & -- & -- & -- \\
-Surface route (virage) & -- & -- & -- & -- \\
-Lignes jaunes (carrefour) & -- & -- & -- & -- \\
-Surface route (carrefour) & -- & -- & -- & -- \\
-\hline
-\end{tabular}
-\label{tab:eval_miniville}
-\end{center}
-\end{table}
-
-\todo{Compléter le Tableau~\ref{tab:eval_miniville} (sur au moins 1 frame représentative, idéalement 1 par situation) en précisant la vérité terrain utilisée (détourage manuel ou YOLOE). Analyser les causes d'erreur : reflets spéculaires sur le revêtement noir (trous/FN), confusion avec des ombres ou éléments gris hors chaussée (FP), fragmentation des lignes au carrefour lorsque $n=3$ ne suffit plus.}
+\todo{Commenter qualitativement la Fig.~\ref{fig:miniville_3sit} : propreté globale de la détection sur la vidéo dans les trois scénarios (ligne droite, virage à une ligne, carrefour avec passages piétons et lignes découpées), tout en signalant les limites résiduelles (reflets blancs sur la chaussée, éventuels fragments de lignes si plus de 3 tronçons apparaissent au carrefour, impossibilité d'utiliser YOLOE comme référence fiable sur cette maquette).}
 
 % ============================================================================
-\section{Estimation de la consigne de navigation}
+\section{Modélisation géométrique et consigne de navigation}
 % ============================================================================
-% --- SECTION RÉSERVÉE AU BINÔME ---
+% --- GROS MORCEAU (~1,5 à 2 pages) : PARTIE BINÔME / CONSIGNE ---
 
-\subsection{Méthode retenue}
-\todo{Partie binôme : décrire la méthode choisie pour estimer la direction à suivre (par ex. ajustement polynomial des bords intérieurs/extérieurs des lignes ou exploitation combinée du masque de route et des lignes) ainsi que son mode de représentation (graphique ou textuel).}
+\subsection{Représentation géométrique et principe de la consigne}
+\todo{Décrire le repère choisi, la modélisation mathématique/géométrique (par ex. ajustement polynomial des bords de lignes ou exploitation combinée des masques route/lignes) et le calcul exact de la consigne de direction pour le robot.}
 
 \subsection{Comportement dans les trois situations}
-\todo{Partie binôme : illustrer et commenter le comportement de la consigne en ligne droite, en virage (1 seule ligne visible) et en carrefour (passages piétons et lignes découpées).}
+\todo{Présenter et illustrer (1 figure composite ou 2--3 captures) le résultat de la consigne en ligne droite, en virage (1 seule ligne visible) et au carrefour.}
 
 \subsection{Analyse des limites et causes de dysfonctionnement}
-\todo{Partie binôme (point clé évalué) : détailler de manière critique les cas d'échec de la méthode (ambiguïté au carrefour, perte de ligne en virage serré, sensibilité aux faux positifs en bord de route, absence de mémoire temporelle, perspective non redressée) et expliquer précisément leurs causes.}
+\todo{Point central attendu : analyser rigoureusement les situations où la consigne échoue ou devient instable (ambiguïté au carrefour, perte de ligne en virage serré, biais lié aux trous/marquages, perspective non redressée, absence de suivi temporel) et expliquer précisément les causes de chaque dysfonctionnement.}
 
 % ============================================================================
 \section{Conclusion et perspectives}
 % ============================================================================
-\todo{Rédiger en dernier. Synthétiser les résultats obtenus, le compromis entre légèreté de calcul embarqué et robustesse face aux conditions lumineuses, puis ouvrir sur des pistes d'amélioration concrètes (région d'intérêt ROI en partie basse de l'image, calibration/seuillage adaptatif, vue oiseau / homographie, filtrage temporel de type Kalman ou suivi de trajectoire).}
+\todo{Rédiger en dernier. Synthétiser les acquis (efficacité temps réel du filtrage HSV bien réglé, pertinence de la sonde curseur et du débruitage morphologique, bilan sur la consigne) et proposer des pistes d'amélioration (zone d'intérêt ROI, seuillage adaptatif aux reflets, transformation vue oiseau, filtrage temporel).}
 
 % ============================================================================
 \begin{thebibliography}{00}
-\bibitem{b1} G. Bradski, ``The OpenCV Library,'' \textit{Dr. Dobb's Journal of Software Tools}, vol. 25, no. 11, pp. 120--123, 2000.
-\bibitem{b2} A. Wang \textit{et al.}, ``YOLOE: Real-Time Seeing Anything,'' \textit{arXiv preprint arXiv:2503.07465}, 2025.
+\bibitem{b1} OpenCV, ``Changing Colorspaces,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/df/d9d/tutorial_py_colorspaces.html}
+\bibitem{b2} OpenCV, ``Smoothing Images,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d4/d13/tutorial_py_filtering.html}
+\bibitem{b3} OpenCV, ``Morphological Transformations,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d9/d61/tutorial_py_morphological_ops.html}
+\bibitem{b4} OpenCV, ``Contours : Getting Started,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d4/d73/tutorial_py_contours_begin.html}
+\bibitem{b5} OpenCV, ``Contours Hierarchy,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d9/d8b/tutorial_py_contours_hierarchy.html}
+\bibitem{b6} Ultralytics, ``YOLOE : Real-Time Seeing Anything,'' Ultralytics Documentation. [En ligne]. Disponible : \url{https://docs.ultralytics.com/models/yoloe/}
+\bibitem{b7} Wikipédia, ``Sensibilité et spécificité,'' [En ligne]. Disponible : \url{https://fr.wikipedia.org/wiki/Sensibilit%C3%A9_et_sp%C3%A9cificit%C3%A9}
 \end{thebibliography}
 
 \end{document}
