@@ -56,18 +56,26 @@ Dans un premier temps, nous avons mis en œuvre l'extraction de contours d'objet
 Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome.
 
 % ============================================================================
-\section{Méthodologie de détection et d'évaluation}
+\section{Méthodologie de segmentation HSV}
 % ============================================================================
 
 \subsection{Environnement de test et réglage des filtres HSV}
-\todo{Mentionner brièvement (1 paragraphe max, de manière concise) que l'application traite aussi bien des vidéos locales qu'un flux caméra IP. Mettre surtout en avant les deux fonctionnalités du lecteur vidéo qui ont guidé la démarche : (1) contrôle de lecture (play/pause, avance/recul $\pm 1\text{ s}$) pour inspecter précisément les images problématiques, et (2) sonde HSV au curseur affichant les valeurs $(H, S, V)$ du pixel brut (sans annotations) sous la souris afin d'ajuster rapidement les bornes fixes des filtres.}
+Pour développer et tester nos algorithmes, nous avons mis en place un programme Python sous OpenCV capable de traiter aussi bien des vidéos enregistrées qu'un flux caméra IP en direct.
+
+Le lecteur vidéo intègre deux fonctionnalités qui ont été particulièrement utiles dans notre démarche. D'une part, des commandes de lecture (play/pause et avance ou recul d'une seconde) permettent d'arrêter la vidéo sur une image précise afin d'analyser les cas où la détection échoue. D'autre part, un curseur interactif affiche en temps réel les valeurs $(H, S, V)$ du pixel pointé par la souris, lues directement sur l'image brute sans tenir compte des annotations. Cet outil nous a permis d'inspecter rapidement les zones mal détourées et d'ajuster efficacement les bornes fixes de nos filtres HSV.
 
 \subsection{Chaîne de segmentation HSV et débruitage}
-\todo{Justifier le choix de l'espace HSV (Teinte $H$, Saturation $S$, Luminosité/Valeur $V$) par rapport au BGR \cite{b1}, puis détailler le rôle de chaque étape :
-(1) Lissage par flou moyenneur (\texttt{cv.blur}) pour atténuer le bruit pixel à pixel \cite{b2} ;
-(2) Seuillage fixe (\texttt{cv.inRange}) \cite{b1} ;
-(3) Ouverture morphologique (\texttt{cv.MORPH\_OPEN} : érosion puis dilatation) pour éliminer les petits grains isolés sans réduire la taille des zones principales \cite{b3} ;
-(4) Extraction des contours (\texttt{cv.findContours}) \cite{b4} et sélection des $n$ plus grandes zones en aire pour filtrer les taches parasites restantes.}
+Contrairement à l'espace BGR où la couleur et la luminosité sont mêlées sur les trois canaux, l'espace HSV sépare la teinte ($H$), la saturation ($S$) et la luminosité ($V$) \cite{b1}. Cette séparation facilite le réglage de bornes fixes pour isoler un objet ou une surface malgré les variations d'éclairage.
+
+Pour segmenter proprement une zone d'intérêt dans chaque image, notre fonction de détection applique quatre étapes successives :
+\begin{enumerate}
+    \item \emph{Flou de lissage} (\texttt{cv.blur}) \cite{b2} : lisse l'image avant la conversion en HSV afin d'atténuer le bruit pixel à pixel et d'homogénéiser les couleurs.
+    \item \emph{Filtre HSV} (\texttt{cv.inRange}) \cite{b1} : génère un masque binaire en ne conservant que les pixels situés entre deux bornes fixes $(H_{\min}, S_{\min}, V_{\min})$ et $(H_{\max}, S_{\max}, V_{\max})$.
+    \item \emph{Filtrage des petites zones de détection} (\texttt{cv.MORPH\_OPEN}) \cite{b3} : applique une ouverture morphologique (érosion suivie d'une dilatation) pour supprimer les petits grains isolés sans réduire la taille des zones principales.
+    \item \emph{Extraction et tri des contours} (\texttt{cv.findContours}) \cite{b4} : classe les contours externes par aire décroissante et ne conserve que les $n$ plus grandes zones.
+\end{enumerate}
+
+En effet, nous avons remarqué que, même après le filtrage du bruit, d'autres zones parasites pouvaient encore être détectées, mais qu'elles restaient systématiquement plus petites que celle(s) que nous cherchions à analyser. Ne conserver que les $n$ plus grandes surfaces a ainsi permis d'éviter beaucoup de parasitage (Fig.~\ref{fig:debruitage}).
 
 \begin{figure}[htbp]
 \centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.1cm}\todo{Optionnel : capture avant/après débruitage (ouverture morphologique + sélection des $n$ plus grandes zones) pour illustrer la suppression des petits grains.}\vspace{1.1cm}}}}
@@ -75,23 +83,38 @@ Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en 
 \label{fig:debruitage}
 \end{figure}
 
-\subsection{Protocole d'évaluation quantitative}
-\todo{Expliquer le principe de comparaison pixel à pixel entre le masque HSV prédit et un masque de référence généré par le modèle open-vocabulary YOLOE (\texttt{yoloe-11l-seg}) \cite{b6}, aboutissant aux compteurs $\mathrm{VP}, \mathrm{FP}, \mathrm{VN}, \mathrm{FN}$ enregistrés pour chaque image dans un fichier CSV avec calcul des moyennes finales.}
+% ============================================================================
+\section{Protocole d'évaluation quantitative}
+% ============================================================================
 
-Les performances de détection sont mesurées à l'aide de la \emph{sensibilité} (taux de vrais positifs) et de la \emph{spécificité} (taux de vrais négatifs) \cite{b7} :
-\begin{align}
+\subsection{Génération du masque de référence avec YOLOE}
+Pour évaluer objectivement la qualité de notre filtre HSV sans avoir à détourer manuellement chaque image d'une vidéo, nous comparons notre masque binaire pixel à pixel avec un masque de référence généré localement par le modèle de segmentation \emph{open-vocabulary} YOLOE (\texttt{yoloe-11l-seg}) \cite{b6}, guidé par des mots-clés. Exécuté localement sur nos ordinateurs personnels (avec accélération GPU intégré via OpenVINO en demi-précision FP16), ce modèle atteint aisément 30~images par seconde, ce qui permet d'évaluer des séquences complètes en temps réel. En contrepartie, ses besoins en ressources restent importants : environ $68\text{ Mo}$ de poids pour le modèle ($54\text{ Mo}$ en FP16) auxquels s'ajoutent $572\text{ Mo}$ pour l'encodeur texte (\texttt{MobileCLIP}), ainsi qu'une forte sollicitation GPU et mémoire. S'il convient parfaitement à une évaluation hors ligne sur PC, ce coût de calcul confirme l'intérêt d'un simple filtre HSV pour une exécution temps réel sur un petit robot embarqué.
+
+Les zones détectées par YOLOE sont converties en un masque binaire exactement au même format (dimensions et valeurs $\{0, 255\}$) que celui généré par OpenCV, ce qui facilite directement la comparaison pixel à pixel.
+
+\subsection{Métriques d'évaluation et interprétation}
+Pour chaque image, cette comparaison permet de compter les vrais positifs ($\mathrm{VP}$), faux positifs ($\mathrm{FP}$), vrais négatifs ($\mathrm{VN}$) et faux négatifs ($\mathrm{FN}$). Les erreurs sont également superposées à l'écran (en rouge pour les $\mathrm{FP}$ et en vert pour les $\mathrm{FN}$) pour repérer visuellement les défauts du filtre, et les résultats sont enregistrés dans un fichier CSV qui calcule automatiquement les moyennes sur toute la séquence.
+
+Les performances de détection sont mesurées à l'aide de la \emph{sensibilité} et de la \emph{spécificité} \cite{b7} :
+\begin{align*}
     \mathrm{Sensibilit\acute{e}} &= \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FN}}, &
-    \mathrm{Sp\acute{e}cificit\acute{e}} &= \frac{\mathrm{VN}}{\mathrm{VN} + \mathrm{FP}}. \label{eq:sens_spec}
-\end{align}
+    \mathrm{Sp\acute{e}cificit\acute{e}} &= \frac{\mathrm{VN}}{\mathrm{VN} + \mathrm{FP}}.
+\end{align*}
 
-\todo{Préciser dès ici le périmètre de cette évaluation : YOLOE segmente de manière fiable la balle de tennis, mais s'est révélé peu performant sur la chaussée et les marquages d'une maquette de mini-ville. L'évaluation chiffrée est donc menée sur la balle de tennis, tandis que la mini-ville est évaluée visuellement sur les trois situations.}
+En pratique, d'après ces formules, la \emph{sensibilité} mesure la capacité du filtre à détecter l'ensemble de l'objet réel : plus elle est proche de $1$, moins le filtre oublie de pixels de l'objet (peu de $\mathrm{FN}$). La \emph{spécificité} mesure la capacité à rejeter l'arrière-plan : plus elle est proche de $1$, moins il y a de fausses détections ($\mathrm{FP}$). Si l'objet n'occupe qu'une faible part de l'image ($\mathrm{VN}$ très grand), la spécificité reste naturellement proche de $1$, si bien qu'une baisse même légère trahit des faux positifs visibles. Les moyennes calculées sur toute la vidéo résument ainsi la régularité du filtre au fil des déplacements et des changements d'éclairage : une sensibilité moyenne élevée associée à une spécificité proche de $1$ indique une détection à la fois complète et peu bruitée.
+
+Au-delà de la simple validation, cette mesure permet de comparer objectivement différentes méthodes ou implémentations, et pourrait même servir de base à une optimisation automatique des bornes du filtre (par exemple par descente de gradient sur ces deux indicateurs).
+
+Nous avons utilisé ce protocole pour évaluer la détection de la balle de tennis, que YOLOE segmente de manière très fiable. En revanche, le modèle s'est montré incapable de reconnaître la route et les lignes d'une maquette de mini-ville ; sur cette seconde partie, la validation reste donc visuelle.
 
 % ============================================================================
-\section{Application 1 : Détection et centrage d'une balle de tennis}
+\section{Résultats de segmentation}
 % ============================================================================
 
-\subsection{Paramètres fixes et consigne de centrage}
-\todo{Expliquer comment les bornes HSV (Tableau~\ref{tab:params_balle}) ont été réglées à l'aide de la sonde curseur et commenter la consigne de centrage (vecteur du centre image vers le barycentre du contour détecté).}
+\subsection{Détection et centrage d'une balle de tennis}
+Le réglage du filtre HSV fixe (Tableau~\ref{tab:params_balle}) a nécessité un compromis délicat, car l'arrière-plan de la vidéo était une table jaune pâle. Dans les zones moins éclairées, en particulier sous la balle, certains pixels de la balle présentaient des valeurs HSV très proches de celles de la table sous un autre éclairage. Bien que l'intervalle de teinte soit restreint ($H \in [18, 35]$), il englobe tout de même une bonne partie de la teinte de la table. Nous n'avons pas non plus pu beaucoup jouer sur la luminosité ($V$), celle de la balle n'étant pas très différente de celle de la table. Le réglage a donc reposé principalement sur la saturation ($S$) : une borne basse trop élevée discriminait bien la balle de la table plus pâle dans les zones bien éclairées, mais créait des faux négatifs dans les zones plus sombres de la balle. Le filtrage du bruit ($20 \times 20$) et la sélection de la plus grande zone ($n=1$) ont permis de stabiliser la détection.
+
+À partir du contour retenu, le barycentre de la balle est calculé à l'aide des moments géométriques (\texttt{cv.moments}). Un vecteur est alors tracé du centre de l'image vers ce barycentre : il représente une consigne rudimentaire pour un robot chargé de suivre une balle, dans le cas où le centre de la caméra pointe vers un point situé juste devant le robot (Fig.~\ref{fig:balle}).
 
 \begin{table}[htbp]
 \caption{Paramètres fixes utilisés pour la détection de la balle de tennis}
@@ -103,28 +126,25 @@ Les performances de détection sont mesurées à l'aide de la \emph{sensibilité
 Borne HSV basse $(H, S, V)$ & $(18,\; 150,\; 75)$ \\
 Borne HSV haute $(H, S, V)$ & $(35,\; 255,\; 255)$ \\
 Noyau de flou (\texttt{cv.blur}) & $15 \times 15$ px \\
-Ouverture morphologique & $20 \times 20$ px \\
-Nombre max. de zones ($n$) & $3$ \todo{vérifier 1 ou 3} \\
+Filtrage du bruit (\texttt{MORPH\_OPEN}) & $20 \times 20$ px \\
+Nombre max. de zones ($n$) & $1$ \\
 \hline
 \end{tabular}
 \label{tab:params_balle}
 \end{center}
 \end{table}
 
-\subsection{Résultats quantitatifs et analyse critique}
 \begin{figure}[htbp]
 \centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.3cm}\todo{Insérer capture annotée de la balle de tennis (contour cyan, vecteur de centrage, superposition FP rouge / FN vert et indicateurs).}\vspace{1.3cm}}}}
 \caption{Détection de la balle de tennis, vecteur de centrage et visualisation des faux positifs (rouge) et faux négatifs (vert).}
 \label{fig:balle}
 \end{figure}
 
-\todo{Reporter les moyennes de sensibilité et de spécificité issues du fichier CSV (éventuellement dans un court tableau ou dans le texte) en commentant la Fig.~\ref{fig:balle}. Expliquer pourquoi la spécificité est très élevée (la balle occupe une faible fraction de l'image, donc $\mathrm{VN} \gg \mathrm{FP}$) et analyser les causes des FN/FP (ombres propres, reflets, flou de mouvement, fond jaune, imperfections ponctuelles de YOLOE).}
+Sur la séquence vidéo évaluée (98 images), notre détection obtient une \emph{sensibilité moyenne de $0{,}931$} et une \emph{spécificité moyenne de $0{,}998$} (en moyenne par image : $\mathrm{VP} = 10\,568$, $\mathrm{FP} = 438$, $\mathrm{VN} = 279\,826$ et $\mathrm{FN} = 768$ pixels). Ces résultats confirment que le filtre suit la balle de manière fiable malgré les changements de distance et d'éclairage.
 
-% ============================================================================
-\section{Application 2 : Détection route et lignes en mini-ville}
-% ============================================================================
+L'observation des zones d'erreur (Fig.~\ref{fig:balle}) permet d'expliquer les écarts restants. La spécificité très proche de $1$ montre que le fond est quasiment toujours ignoré grâce au filtrage du bruit et à la sélection de la plus grande zone (tout en gardant à l'esprit que la balle n'occupe qu'une petite partie de l'image). Les faux négatifs (en vert) apparaissent surtout sur la face ombragée de la balle, où la luminosité et la saturation passent sous les bornes fixes, ainsi que lors de mouvements rapides provoquant du flou. Les quelques faux positifs (en rouge) viennent principalement d'un léger débordement du contour lié au flou de lissage ($15 \times 15$) et à la dilatation, mais aussi parfois de petites imprécisions du masque de référence YOLOE lui-même.
 
-\subsection{Paramètres fixes et spécificités de la chaussée}
+\subsection{Détection de la route et des lignes en mini-ville}
 \todo{Présenter les paramètres fixes du Tableau~\ref{tab:params_miniville} pour les deux zones. Insister sur la difficulté propre à la route : comme elle est grise/noire (achromatique), la teinte $H$ couvre toute la plage $[0, 180]$ et la saturation $S$ reste globalement faible (avec de légères hausses possibles selon l'éclairage). La discrimination face aux marquages blancs (passages piétons, flèches) repose donc surtout sur la luminosité $V$, mais les reflets sur le revêtement obligent à remonter $V_{\max}$ à $180$. Expliquer que la sélection de la plus grande zone ($n=1$) est déterminante car la chaussée forme la plus vaste surface connexe de l'image.}
 
 \begin{table}[htbp]
@@ -149,7 +169,6 @@ Exclusion trous & Non & Oui ($200\text{ px}^2$) \\
 
 \todo{Justifier brièvement (en 3--4 lignes) l'ajout de la hiérarchie de contours (\texttt{cv.RETR\_CCOMP}) \cite{b5} pour exclure les trous internes (passages piétons, flèches) : lorsqu'une flèche blanche touche le bord inférieur de l'image, le noir de la route ne reboucle pas en dessous et le contour externe la contourne déjà naturellement ; l'exclusion des trous d'aire $\ge 200\text{ px}^2$ assure simplement un comportement cohérent lorsque le marquage est totalement isolé au milieu de la chaussée.}
 
-\subsection{Validation visuelle dans les trois situations}
 \begin{figure*}[htbp]
 \centering
 \subfloat[Ligne droite (2 lignes visibles)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture ligne droite}\vspace{1.1cm}}}\label{fig:mv_droite}}
@@ -161,7 +180,7 @@ Exclusion trous & Non & Oui ($200\text{ px}^2$) \\
 \label{fig:miniville_3sit}
 \end{figure*}
 
-\todo{Commenter qualitativement la Fig.~\ref{fig:miniville_3sit} : propreté globale de la détection sur la vidéo dans les trois scénarios (ligne droite, virage à une ligne, carrefour avec passages piétons et lignes découpées), tout en signalant les limites résiduelles (reflets blancs sur la chaussée, éventuels fragments de lignes si plus de 3 tronçons apparaissent au carrefour, impossibilité d'utiliser YOLOE comme référence fiable sur cette maquette).}
+\todo{Commenter qualitativement la Fig.~\ref{fig:miniville_3sit} : propreté globale de la détection sur la vidéo dans les trois scénarios (ligne droite, virage à une ligne, carrefour avec passages piétons et lignes découpées), tout en signalant les limites résiduelles (reflets blancs sur la route, éventuels fragments de lignes si plus de 3 tronçons apparaissent au carrefour, impossibilité d'utiliser YOLOE comme référence fiable sur cette maquette).}
 
 % ============================================================================
 \section{Modélisation géométrique et consigne de navigation}
