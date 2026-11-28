@@ -87,8 +87,11 @@ def detecter_zones(
         # et on prend les n premiers
         indices_gardes = indices_gardes[:n]
 
-        # Pour chacune des n plus grandes zones retenues :
+        # Enfin on récupère les contours et le masque pour :
+        #    - les zones les plus grandes qu'on a gardées
+        #    - les trous suffisamment grands à l'intérieur de ces zones
         for indice_externe in indices_gardes:
+
             # 1. Ajout du contour externe à la liste des contours à tracer
             contours_resultat.append(contours[indice_externe])
 
@@ -96,7 +99,7 @@ def detecter_zones(
             cv.drawContours(masque, [contours[indice_externe]], -1, 255, thickness=cv.FILLED)
 
             # 3. Découpage des trous dont l'aire est suffisamment grande
-            # En RETR_EXTERNAL, le premier trou (h_arr[indice_externe][2]) vaut toujours -1.
+            # En RETR_EXTERNAL, le premier trou vaut toujours -1.
             trou = tableau_contours[indice_externe][2]
             while trou != -1:
                 # Si le trou est assez grand (>= aire_min_trous)
