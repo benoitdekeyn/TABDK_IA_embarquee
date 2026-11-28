@@ -2,6 +2,7 @@
 Fonctions d'annotation sur une frame OpenCV à partir de données calculées en amont :
 - tracer_contours(frame, contours, couleur, epaisseur)
 - tracer_vecteurs_centres(frame, contours, ...)
+- annoter_courbes_lignes(frame, courbes, ...)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
 - dessiner_pourcentages(frame, pourcentages)
 """
@@ -45,6 +46,84 @@ def tracer_vecteurs_centres(
             continue
         centre_objet = (int(moments["m10"] / moments["m00"]), int(moments["m01"] / moments["m00"]))
         cv.arrowedLine(sortie, centre_frame, centre_objet, couleur_vecteur, epaisseur, tipLength=0.15)
+
+    return sortie
+
+
+def _formater_equation(coeffs):
+    """Formate un polynôme y = P(x) dans le repère (O=bas-droit, x=haut, y=gauche)."""
+    if len(coeffs) == 2:
+        a, b = coeffs
+        return f"y = {a:+.2f}x {b:+.0f}"
+    if len(coeffs) == 3:
+        a, b, c = coeffs
+        return f"y = {a:+.4f}x^2 {b:+.2f}x {c:+.0f}"
+    return "y = " + " ".join(f"{c:+.2f}x^{len(coeffs) - 1 - i}" for i, c in enumerate(coeffs))
+
+
+def annoter_courbes_lignes(
+    frame,
+    courbes,
+    couleur_int=(0, 255, 0),
+    couleur_ext=(255, 255, 0),
+    epaisseur=2,
+    afficher_equations=True,
+):
+    """
+    Trace sur une copie de `frame` les courbes intérieure et extérieure des lignes
+    gauche et droite calculées par `equations_bords_lignes` dans le repère
+    (O = coin bas-droit, X = bord droit vers le haut, Y = bord bas vers la gauche),
+    et affiche leurs équations y = P(x).
+    """
+    sortie = frame.copy()
+    h, w = sortie.shape[:2]
+    lignes_texte = []
+
+    for cote, etiquette in (("gauche", "G"), ("droite", "D")):
+        infos = courbes[cote]
+        x_min, x_max = infos["x_min"], infos["x_max"]
+        if x_min is None or x_max is None:
+            continue
+
+        xs_repere = np.linspace(x_min, x_max, num=max(2, x_max - x_min + 1))
+        px_ys = (h - 1) - xs_repere
+        for cle, nom_court, couleur in (
+            ("interieure", "int", couleur_int),
+            ("exterieure", "ext", couleur_ext),
+        ):
+            coeffs = infos[cle]
+            if coeffs is None:
+                continue
+            ys_repere = np.polyval(coeffs, xs_repere)
+            px_xs = (w - 1) - ys_repere
+            pts = np.column_stack((np.round(px_xs), np.round(px_ys))).astype(np.int32).reshape((-1, 1, 2))
+            cv.polylines(sortie, [pts], isClosed=False, color=couleur, thickness=epaisseur, lineType=cv.LINE_AA)
+            lignes_texte.append((f"{etiquette} {nom_court}: {_formater_equation(coeffs)}", couleur))
+
+    if afficher_equations and lignes_texte:
+        police = cv.FONT_HERSHEY_SIMPLEX
+        echelle = 0.45
+        ep_txt = 1
+        marge = 6
+        espacement = 4
+
+        tailles = [cv.getTextSize(txt, police, echelle, ep_txt)[0] for txt, _ in lignes_texte]
+        largeur_boite = max(t[0] for t in tailles) + 2 * marge
+        hauteur_ligne = max(t[1] for t in tailles)
+        hauteur_boite = len(lignes_texte) * hauteur_ligne + (len(lignes_texte) - 1) * espacement + 2 * marge
+
+        x0 = max(0, w - largeur_boite - 6)
+        y0 = 6
+        x1 = min(w, x0 + largeur_boite)
+        y1 = min(h, y0 + hauteur_boite)
+
+        zone = sortie[y0:y1, x0:x1]
+        sortie[y0:y1, x0:x1] = cv.addWeighted(zone, 0.35, np.zeros_like(zone), 0.65, 0)
+
+        y_txt = y0 + marge + hauteur_ligne
+        for txt, couleur in lignes_texte:
+            cv.putText(sortie, txt, (x0 + marge, y_txt), police, echelle, couleur, ep_txt, cv.LINE_AA)
+            y_txt += hauteur_ligne + espacement
 
     return sortie
 
