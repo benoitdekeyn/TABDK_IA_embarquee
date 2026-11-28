@@ -8,6 +8,8 @@ Fonction exposée :
 import cv2 as cv
 import numpy as np
 
+from fonctions_evaluation_detection import definir_parametres_detection
+
 
 def detecter_zones(
     n,
@@ -28,6 +30,7 @@ def detecter_zones(
       Les trous plus petits que `aire_min_trous` sont ignorés et rebouchés dans le masque.
     """
     lower, upper = filtre_hsv
+    definir_parametres_detection(filtre_hsv, blur_size, morph_size)
 
     # On floute l'image pour lisser les imperfections
     # puis on convertit l'image en HSV et applique le filtrage HSV

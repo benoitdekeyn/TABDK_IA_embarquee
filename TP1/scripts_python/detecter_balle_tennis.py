@@ -22,11 +22,11 @@ import player_video as video
 
 # --- Paramètres de détection (balle de tennis) ---
 NB_ZONES = 1
-LOWER_BALLE_TENNIS = np.array([18, 150, 75])
-UPPER_BALLE_TENNIS = np.array([35, 255, 255])
+LOWER_BALLE_TENNIS = np.array([18, 165, 75])
+UPPER_BALLE_TENNIS = np.array([60, 255, 255])
 FILTRE_BALLE_TENNIS = (LOWER_BALLE_TENNIS, UPPER_BALLE_TENNIS)
 BLUR_BALLE_TENNIS = (15, 15)
-FILTRE_BRUIT_BALLE_TENNIS = (20, 20)
+FILTRE_BRUIT_BALLE_TENNIS = (7, 7)
 
 COULEUR_CONTOUR = (255, 255, 0)  # Cyan (BGR)
 EPAISSEUR_CONTOUR = 1
@@ -41,7 +41,7 @@ ANNOTER_POURCENTAGES = True
 VIDEO_PATH = "TP1/assets/video-balle-tennis.mp4"
 FRAME_SIZE = (405, 720)
 FRAME_RATE = 24
-TIME_INTERVAL = [0, 20]
+TIME_INTERVAL = [0, 30]
 
 # --- Paramètres source caméra IP ---
 CAMERA_IP = "192.168.0.101"

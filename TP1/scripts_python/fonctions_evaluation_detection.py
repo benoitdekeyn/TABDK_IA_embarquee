@@ -30,6 +30,19 @@ _DOSSIER_CACHE_OV = Path(__file__).resolve().parent / ".cache_openvino"
 _DOSSIER_LOGS = Path(__file__).resolve().parent / "logs"
 _LOG_COURANT: Path | None = None
 _FOURNISSEUR_HORODATAGE = None
+_PARAMETRES_DETECTION: dict | None = None
+
+
+def definir_parametres_detection(filtre_hsv, blur_size, morph_size) -> None:
+    """Mémorise les paramètres de détection (filtre HSV, blur, morpho) pour le log CSV."""
+    global _PARAMETRES_DETECTION
+    lower, upper = filtre_hsv
+    _PARAMETRES_DETECTION = {
+        "lower": [int(v) for v in lower],
+        "upper": [int(v) for v in upper],
+        "blur": blur_size,
+        "morph": morph_size,
+    }
 
 
 def formater_temps_video(secondes: float) -> str:
@@ -288,12 +301,12 @@ def finaliser_log_evaluation(chemin_log: str | Path | None = None) -> None:
     with fichier_log.open("r", newline="", encoding="utf-8") as f:
         lignes = list(csv.reader(f))
 
-    if len(lignes) <= 1 or lignes[-1][0] == "moyennes":
+    if len(lignes) <= 1 or lignes[-1][0] in ("moyennes", "parametres"):
         return
 
     valeurs: list[list[float]] = [[] for _ in range(6)]
     for ligne in lignes[1:]:
-        if len(ligne) < 7 or ligne[0] == "moyennes":
+        if len(ligne) < 7 or ligne[0] in ("moyennes", "parametres"):
             continue
         for i in range(6):
             txt = ligne[i + 1]
@@ -313,7 +326,18 @@ def finaliser_log_evaluation(chemin_log: str | Path | None = None) -> None:
             ligne_moyennes.append(str(round(moy)) if i < 4 else f"{moy:.3f}")
 
     with fichier_log.open("a", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerow(ligne_moyennes)
+        writer = csv.writer(f)
+        writer.writerow(ligne_moyennes)
+        if _PARAMETRES_DETECTION is not None:
+            writer.writerow(
+                [
+                    "parametres",
+                    f"lower={_PARAMETRES_DETECTION['lower']}",
+                    f"upper={_PARAMETRES_DETECTION['upper']}",
+                    f"blur={_PARAMETRES_DETECTION['blur']}",
+                    f"morph={_PARAMETRES_DETECTION['morph']}",
+                ]
+            )
 
 
 def evaluer_detection_masque(
