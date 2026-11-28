@@ -26,18 +26,20 @@ ACTIVER_EVALUATION = True
 ANNOTER_POURCENTAGES = True
 
 # --- Paramètres de détection (balle de tennis) ---
-NB_ZONES = 1
-LOWER_BALLE_TENNIS = np.array([20, 80, 100])
-UPPER_BALLE_TENNIS = np.array([80, 255, 255])
+NB_ZONES = 3
+LOWER_BALLE_TENNIS = np.array([18, 150, 75])
+UPPER_BALLE_TENNIS = np.array([35, 255, 255])
 FILTRE_BALLE_TENNIS = (LOWER_BALLE_TENNIS, UPPER_BALLE_TENNIS)
 MOTS_CLES_BALLE_TENNIS = ("tennis ball", "yellow ball", "sports ball", "ball", "yellow sphere")
+BLUR_BALLE_TENNIS = (15, 15)
+FILTRE_BRUIT_BALLE_TENNIS = (20, 20)
 
 COULEUR_CONTOUR = (255, 255, 0)  # Cyan (BGR)
 EPAISSEUR_CONTOUR = 2
 
 # --- Paramètres source vidéo ---
-VIDEO_PATH = "TP1/assets/video-balle-tennis_2Mo.mp4"
-FRAME_SIZE = (192, 320)
+VIDEO_PATH = "TP1/assets/video-balle-tennis.mp4"
+FRAME_SIZE = (405, 720)
 FRAME_RATE = 24
 TIME_INTERVAL = [0, 20]
 
@@ -54,7 +56,7 @@ def traiter_une_frame(frame, frame_size):
     frame_annotee = frame.copy()
 
     # 1. Détection de la zone + annotations (contours et vecteur)
-    masque, contours = detecter_zones(NB_ZONES, FILTRE_BALLE_TENNIS, frame)
+    masque, contours = detecter_zones(NB_ZONES, FILTRE_BALLE_TENNIS, frame, BLUR_BALLE_TENNIS, FILTRE_BRUIT_BALLE_TENNIS)
     frame_annotee = tracer_contours(
         frame_annotee,
         contours,
