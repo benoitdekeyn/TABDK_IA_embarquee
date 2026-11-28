@@ -5,8 +5,26 @@
 .cache_openvino/
 logs_evaluation.csv
 
+# Fichiers temporaires LaTeX
 **/rapport/**/*.aux
 **/rapport/**/*.log
+**/rapport/**/*.out
+**/rapport/**/*.fls
+**/rapport/**/*.fdb_latexmk
 **/rapport/**/*.synctex.gz
+**/rapport/**/*.toc
+**/rapport/**/*.lof
+**/rapport/**/*.lot
+**/rapport/**/*.bbl
+**/rapport/**/*.blg
+**/rapport/**/*.bcf
+**/rapport/**/*.run.xml
+**/rapport/**/*.nav
+**/rapport/**/*.snm
+**/rapport/**/*.vrb
+**/rapport/**/*.idx
+**/rapport/**/*.ilg
+**/rapport/**/*.ind
+
 /temp
 /TP1/scripts_python/logs

@@ -25,7 +25,6 @@ NB_ZONES = 1
 LOWER_BALLE_TENNIS = np.array([18, 150, 75])
 UPPER_BALLE_TENNIS = np.array([35, 255, 255])
 FILTRE_BALLE_TENNIS = (LOWER_BALLE_TENNIS, UPPER_BALLE_TENNIS)
-MOTS_CLES_BALLE_TENNIS = ("tennis ball", "yellow ball", "sports ball", "ball", "yellow sphere")
 BLUR_BALLE_TENNIS = (15, 15)
 FILTRE_BRUIT_BALLE_TENNIS = (20, 20)
 
@@ -35,6 +34,7 @@ EPAISSEUR_CONTOUR = 1
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"
 ACTIVER_EVALUATION = True
+MOTS_CLES_BALLE_TENNIS = ("tennis ball", "yellow ball", "sports ball", "ball", "yellow sphere")
 ANNOTER_POURCENTAGES = True
 
 # --- Paramètres source vidéo ---
