@@ -20,11 +20,6 @@ from fonctions_detection_zones import detecter_zones
 import player_live_camera as camera
 import player_video as video
 
-# --- Configuration générale ---
-SOURCE = "video"  # "video" ou "camera"
-ACTIVER_EVALUATION = True
-ANNOTER_POURCENTAGES = True
-
 # --- Paramètres de détection (balle de tennis) ---
 NB_ZONES = 3
 LOWER_BALLE_TENNIS = np.array([18, 150, 75])
@@ -36,6 +31,11 @@ FILTRE_BRUIT_BALLE_TENNIS = (20, 20)
 
 COULEUR_CONTOUR = (255, 255, 0)  # Cyan (BGR)
 EPAISSEUR_CONTOUR = 2
+
+# --- Configuration générale ---
+SOURCE = "video"  # "video" ou "camera"
+ACTIVER_EVALUATION = True
+ANNOTER_POURCENTAGES = True
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video-balle-tennis.mp4"

@@ -15,10 +15,8 @@ from fonctions_annotation_frame import (
 )
 from fonctions_detection_zones import detecter_zones
 from fonctions_evaluation_detection import evaluer_detection_masque
-
-# --- Configuration de l'évaluation ---
-ACTIVER_EVALUATION = False
-ANNOTER_POURCENTAGES = True
+import player_live_camera as camera
+import player_video as video
 
 # --- Paramètres de détection des lignes jaunes ---
 NB_ZONES_LIGNES = 3
@@ -48,6 +46,23 @@ COULEUR_MASQUE_GLOBAL = (0, 0, 0)  # BGR
 ALPHA_MASQUE_GLOBAL = 0.1
 COULEUR_MASQUE_ROUTE = (255, 0, 255)  # BGR
 ALPHA_MASQUE_ROUTE = 0.05
+
+# --- Configuration du player vidéo ou caméra IP ---
+SOURCE = "video"  # "video" ou "camera"
+VIDEO_PATH = "TP1/assets/video_miniville.mp4"
+FRAME_SIZE = (1280, 720)
+FRAME_RATE = 25
+TIME_INTERVAL = [0, 39]
+
+CAMERA_IP = "192.168.0.101"
+CAMERA_PORT = 6767
+CAMERA_USER = "tabdk"
+CAMERA_PASSWORD = "ThibaultBenoit67"
+CAMERA_HTTPS = True
+
+# --- Configuration de l'évaluation ---
+ACTIVER_EVALUATION = False
+ANNOTER_POURCENTAGES = True
 
 
 def detecter_route_lignes(frame, frame_size):
@@ -123,3 +138,50 @@ def detecter_route_lignes(frame, frame_size):
             frame_annotee = dessiner_pourcentages(frame_annotee, pourcentages)
 
     return frame_annotee, [masque_route, masque_lignes], (contours_route, contours_lignes)
+
+# Partie exécution (video ou camera)
+
+def lancer_sur_video():
+    video.charger_video(VIDEO_PATH, FRAME_SIZE, FRAME_RATE, TIME_INTERVAL)
+    try:
+        while video.video_player_step():
+            ret, frame = video.get_frame()
+            if ret:
+                frame_annotee, _, _ = detecter_route_lignes(frame, FRAME_SIZE)
+                video.update_window(frame_annotee)
+    finally:
+        video.fermer_video()
+
+
+def lancer_sur_camera():
+    camera.charger_camera(
+        CAMERA_IP,
+        CAMERA_PORT,
+        CAMERA_USER,
+        CAMERA_PASSWORD,
+        https=CAMERA_HTTPS,
+    )
+    try:
+        while True:
+            ret, frame = camera.get_frame()
+            if not ret:
+                break
+            frame_size = (frame.shape[1], frame.shape[0])
+            frame_annotee, _, _ = detecter_route_lignes(frame, frame_size)
+            if not camera.update_window(frame_annotee):
+                break
+    finally:
+        camera.fermer_camera()
+
+
+def main():
+    if SOURCE == "video":
+        lancer_sur_video()
+    elif SOURCE == "camera":
+        lancer_sur_camera()
+    else:
+        raise ValueError(f"SOURCE invalide : {SOURCE!r} (attendu 'video' ou 'camera').")
+
+
+if __name__ == "__main__":
+    main()
