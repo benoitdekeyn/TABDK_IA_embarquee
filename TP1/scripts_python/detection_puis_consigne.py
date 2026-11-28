@@ -16,7 +16,7 @@ SOURCE = "video"  # "video" ou "camera"
 DEGRE_COURBE_LIGNES = 2                 # 1 = droite, 2 = parabole
 COULEUR_COURBE_INT = (0, 255, 0)        # Vert (BGR)
 COULEUR_COURBE_EXT = (255, 255, 0)      # Cyan (BGR)
-EPAISSEUR_COURBES = 2
+EPAISSEUR_COURBES = 0
 AFFICHER_EQUATIONS = True
 
 # --- Paramètres source vidéo ---

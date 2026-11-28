@@ -3,6 +3,7 @@ Fonctions d'annotation sur une frame OpenCV à partir de données calculées en 
 - tracer_contours(frame, contours, couleur, epaisseur)
 - tracer_vecteurs_centres(frame, contours, ...)
 - annoter_courbes_lignes(frame, courbes, ...)
+- surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
 - dessiner_pourcentages(frame, pourcentages)
 """
@@ -128,6 +129,25 @@ def annoter_courbes_lignes(
     return sortie
 
 
+def surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False):
+    """
+    Surligne sur une copie de `frame` tous les pixels du masque avec `couleur_bgr`
+    et une opacité `alpha` dans [0, 1] :
+    - `inverser=False` : surligne les pixels actifs (`masque > 0`)
+    - `inverser=True`  : surligne les pixels à zéro (`masque == 0`)
+    """
+    sortie = frame.copy()
+    pixels = (masque == 0) if inverser else (masque > 0)
+    if np.any(pixels):
+        couleur = np.array(couleur_bgr, dtype=np.float32)
+        sortie[pixels] = np.clip(
+            sortie[pixels].astype(np.float32) * (1.0 - alpha) + couleur * alpha,
+            0,
+            255,
+        ).astype(np.uint8)
+    return sortie
+
+
 def dessiner_zones_fausses(
     frame,
     masque_fp,
@@ -141,18 +161,8 @@ def dessiner_zones_fausses(
     - rouge sur `masque_fp` (Faux Positifs)
     - vert sur `masque_fn` (Faux Négatifs)
     """
-    sortie = frame.copy()
-
-    for masque, couleur_bgr in ((masque_fp, couleur_fp_bgr), (masque_fn, couleur_fn_bgr)):
-        pixels = masque > 0
-        if np.any(pixels):
-            couleur = np.array(couleur_bgr, dtype=np.float32)
-            sortie[pixels] = np.clip(
-                sortie[pixels].astype(np.float32) * (1.0 - alpha) + couleur * alpha,
-                0,
-                255,
-            ).astype(np.uint8)
-
+    sortie = surligner_masque(frame, masque_fp, couleur_fp_bgr, alpha=alpha)
+    sortie = surligner_masque(sortie, masque_fn, couleur_fn_bgr, alpha=alpha)
     return sortie
 
 

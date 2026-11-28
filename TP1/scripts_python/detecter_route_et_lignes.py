@@ -10,6 +10,7 @@ import numpy as np
 from fonctions_annotation_frame import (
     dessiner_pourcentages,
     dessiner_zones_fausses,
+    surligner_masque,
     tracer_contours,
 )
 from fonctions_detection_zones import detecter_zones
@@ -27,8 +28,6 @@ LOWER_LIGNES = np.array([15, 90, 150])
 UPPER_LIGNES = np.array([26, 220, 255])
 FILTRE_LIGNES = (LOWER_LIGNES, UPPER_LIGNES)
 MOTS_CLES_LIGNES = ("yellow strips that delimit road")
-EPAISSEUR_CONTOURS_LIGNES = 2
-COULEUR_CONTOURS_LIGNES = (255, 0, 0)  # BGR
 
 # --- Paramètres de détection de la route ---
 NB_ZONES_ROUTE = 1
@@ -39,8 +38,16 @@ LOWER_ROUTE = np.array([0, 0, 50])
 UPPER_ROUTE = np.array([180, 90, 180])
 FILTRE_ROUTE = (LOWER_ROUTE, UPPER_ROUTE)
 MOTS_CLES_ROUTE = ("black of the road")
+
+# --- Paramètres d'annotation ---
 EPAISSEUR_CONTOURS_ROUTE = 1
 COULEUR_CONTOURS_ROUTE = (255, 0, 255)  # BGR
+EPAISSEUR_CONTOURS_LIGNES = 2
+COULEUR_CONTOURS_LIGNES = (0, 150, 255)  # BGR
+COULEUR_MASQUE_GLOBAL = (0, 0, 0)  # BGR
+ALPHA_MASQUE_GLOBAL = 0.1
+COULEUR_MASQUE_ROUTE = (255, 0, 255)  # BGR
+ALPHA_MASQUE_ROUTE = 0.05
 
 
 def detecter_route_lignes(frame, frame_size):
@@ -58,12 +65,6 @@ def detecter_route_lignes(frame, frame_size):
         BLUR_LIGNES,
         FILTRE_BRUIT_LIGNES,
     )
-    frame_annotee = tracer_contours(
-        frame_annotee,
-        contours_lignes,
-        COULEUR_CONTOURS_LIGNES,
-        EPAISSEUR_CONTOURS_LIGNES,
-    )
 
     # 2. Détection de la route + annotation
     masque_route, contours_route = detecter_zones(
@@ -75,6 +76,29 @@ def detecter_route_lignes(frame, frame_size):
         exclure_trous=True,
         aire_min_trous=AIRE_MIN_TROUS_ROUTE,
     )
+
+    # 3. Surlignage des masques et tracé des contours
+    masque_global = masque_route | masque_lignes
+    frame_annotee = surligner_masque(
+            frame_annotee,
+            masque_global,
+            COULEUR_MASQUE_GLOBAL,
+            alpha=ALPHA_MASQUE_GLOBAL,
+            inverser=True,
+        )
+    frame_annotee = surligner_masque(
+        frame_annotee,
+        masque_route,
+        COULEUR_MASQUE_ROUTE,
+        alpha=ALPHA_MASQUE_ROUTE,
+        inverser=False,
+    )
+    frame_annotee = tracer_contours(
+        frame_annotee,
+        contours_lignes,
+        COULEUR_CONTOURS_LIGNES,
+        EPAISSEUR_CONTOURS_LIGNES,
+    )
     frame_annotee = tracer_contours(
         frame_annotee,
         contours_route,
@@ -82,7 +106,7 @@ def detecter_route_lignes(frame, frame_size):
         EPAISSEUR_CONTOURS_ROUTE,
     )
 
-    # 3. Évaluation de la détection + annotations (si activée)
+    # 4. Évaluation de la détection + annotations (si activée)
     if ACTIVER_EVALUATION:
         pourcentages, comparaison = evaluer_detection_masque(
             masque_lignes,
