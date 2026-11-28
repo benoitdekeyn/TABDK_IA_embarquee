@@ -21,19 +21,19 @@
 
 \begin{document}
 
-\title{Détection d'objets et de voie par segmentation couleur HSV pour la navigation embarquée : évaluation et génération de consigne}
+\title{TP - Analyse d'images par filtrage HSV pour déterminer la consigne de navigation d'un robot}
 
-\author{\IEEEauthorblockN{1\textsuperscript{er} Prénom Nom}
-\IEEEauthorblockA{\textit{Département / École} \\
-\textit{Établissement}\\
-Ville, France \\
-prenom.nom@etablissement.fr}
+\author{\IEEEauthorblockN{Benoît de Keyn}
+\IEEEauthorblockA{\textit{Systèmes Embarqués} \\
+\textit{ESIEE Paris}\\
+Noisy-le-Grand, France \\
+benoit.dekeyn@edu.esiee.fr}
 \and
-\IEEEauthorblockN{2\textsuperscript{e} Prénom Nom}
-\IEEEauthorblockA{\textit{Département / École} \\
-\textit{Établissement}\\
-Ville, France \\
-prenom.nom@etablissement.fr}
+\IEEEauthorblockN{Thibault Agueh}
+\IEEEauthorblockA{\textit{Systèmes Embarqués} \\
+\textit{ESIEE Paris}\\
+Noisy-le-Grand, France \\
+thibault.agueh@edu.esiee.fr}
 }
 
 \maketitle
@@ -49,7 +49,11 @@ vision embarquée, segmentation couleur, espace HSV, morphologie mathématique, 
 % ============================================================================
 \section{Introduction}
 % ============================================================================
-\todo{Contexte : vision embarquée à faible coût de calcul par segmentation couleur (HSV) vs approches neuronales lourdes. Annoncer les objectifs du TP : (1) détection et centrage d'une balle de tennis avec évaluation quantitative, (2) segmentation de la route et des lignes jaunes en mini-ville sur 3 situations (ligne droite, virage, carrefour) avec paramètres fixes, (3) calcul d'une consigne de navigation et analyse critique de ses limites.}
+Ce TP est réalisé dans le cadre du cours d'Intelligence Artificielle Embarquée. Il vise à nous faire découvrir par la pratique des méthodes fiables, autres que l'intelligence artificielle, pour analyser l'environnement d'un système embarqué au travers d'une caméra.
+
+Dans un premier temps, nous avons mis en œuvre l'extraction de contours d'objets à partir des caractéristiques colorimétriques HSV (\emph{Hue, Saturation, Value}) d'une image, afin de détecter une balle de tennis dans des conditions variées d'éclairage, de taille apparente et d'arrière-plan. Afin de démontrer objectivement la qualité de cette segmentation, nous avons également conçu un protocole d'évaluation quantitative des erreurs de détection de zones dans l'image.
+
+Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome.
 
 % ============================================================================
 \section{Méthodologie de détection et d'évaluation}
