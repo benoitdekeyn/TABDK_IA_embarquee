@@ -18,9 +18,19 @@ COULEUR_COURBE_INT = (0, 255, 0)        # Vert (BGR)
 COULEUR_COURBE_EXT = (255, 255, 0)      # Cyan (BGR)
 EPAISSEUR_COURBES = 0
 AFFICHER_EQUATIONS = True
-HAUTEUR_VISEE = 0.4                    # Ligne de visée à x % de la hauteur (0 = tout enhaut, 1 = bas)
+HAUTEUR_VISEE_BAS = 0.8               # On ne lit pas en dessous (0 = tout en haut, 1 = bas)
+HAUTEUR_SEPARATION = 0.45             # Limite partie basse (visée proche) / partie haute (visée lointaine)
+HAUTEUR_VISEE_HAUT = 0.1              # Seuil max : on ne lit pas au-dessus
+PAS_BALAYAGE_PX = 10                  # Écart (px) entre deux lignes de pixels testées
+GAIN_LATERAL_DEG = 20.0               # Correction (deg) ajoutée quand le robot est collé à un bord (écart = ±1)
 DEMI_BANDE_LECTURE = 5                 # Bords lus sur 2 * 5 + 1 = 11 lignes de pixels autour de la visée, puis moyennés
 PART_ROUTE_MIN = 0.5                   # Part minimale de route entre les deux bords pour accepter la direction
+MODELE_LARGEUR_INITIAL = None          # (a, b) de largeur(y) = a*y + b avant la 1re mesure (None = attendre)
+LISSAGE_MODELE = 0.3                   # Part d'une nouvelle mesure dans le modèle mémorisé (0 = figé, 1 = remplacé)
+
+# Modèle de largeur de voie en fonction de la hauteur, mémorisé d'une frame à l'autre :
+# réajusté quand les 2 lignes sont visibles, réutilisé quand une seule l'est (virage).
+_modele_largeur_memorise = MODELE_LARGEUR_INITIAL
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video_miniville.mp4"
@@ -53,32 +63,42 @@ def traiter_une_frame(frame, frame_size):
         afficher_equations=AFFICHER_EQUATIONS,
     )
 
-    # 3. Vecteur directionnel à suivre (cas ligne droite : 2 lignes visibles).
-    #    On vise le milieu des bords intérieurs des deux lignes sur une ligne horizontale
-    #    placée à HAUTEUR_VISEE ; `direction` vaut None si ce n'est pas possible.
-    #    Les bords sont lus directement dans le masque des lignes (pas dans les polynômes,
-    #    qui ne servent plus qu'à l'affichage).
-    #    Le masque route sert à rejeter les cas où l'espace entre les deux bords
-    #    n'est pas de la route (ex. : les deux bordures d'un îlot vert).
+    # 3. Consigne de direction avec deux visées (l'image est coupée à HAUTEUR_SEPARATION) :
+    #    - visée PROCHE (partie basse) : 1re ligne exploitable en partant du bas
+    #      -> décalage du robot dans sa voie (pour rester au milieu)
+    #    - visée LOINTAINE (partie haute) : 1re ligne exploitable en partant de HAUTEUR_VISEE_HAUT
+    #      -> angle vers la voie plus loin (pour anticiper les virages)
+    #    Sur chaque ligne : 2 lignes visibles -> milieu ; 1 seule -> ce bord décalé de la
+    #    demi-largeur de voie À CETTE HAUTEUR, donnée par le modèle largeur(hauteur) mémorisé.
+    #    Consigne = angle lointain + GAIN_LATERAL_DEG x décalage normalisé.
+    #    Le masque route sert à rejeter les cas où l'on viserait hors de la route
+    #    (ex. : les deux bordures d'un îlot vert).
+    global _modele_largeur_memorise
     masque_route, masque_lignes = masques
-    direction = calculer_vecteur_direction(
+    consigne, _modele_largeur_memorise = calculer_vecteur_direction(
         masque_lignes,
         masque_route=masque_route,
-        hauteur_visee=HAUTEUR_VISEE,
+        hauteur_bas=HAUTEUR_VISEE_BAS,
+        hauteur_separation=HAUTEUR_SEPARATION,
+        hauteur_haut=HAUTEUR_VISEE_HAUT,
+        pas_px=PAS_BALAYAGE_PX,
         demi_bande=DEMI_BANDE_LECTURE,
         part_route_min=PART_ROUTE_MIN,
+        modele_largeur=_modele_largeur_memorise,
+        lissage_modele=LISSAGE_MODELE,
+        gain_lateral_deg=GAIN_LATERAL_DEG,
     )
     frame_annotee = annoter_vecteur_direction(
         frame_annotee,
-        direction,
-        afficher_segment=True,      # pointillés entre les deux bords (False pour masquer)
+        consigne,
+        afficher_segment=True,      # pointillés entre le(s) bord(s) et le point visé (False pour masquer)
         afficher_distances=True,    # distances point visé <-> bords (False pour masquer)
-        afficher_robot=True,        # point indiquant la position supposée du robot (False pour masquer)
+        afficher_consigne=True,     # flèche + angle de consigne finale (False pour masquer)
     )
 
-    # On renvoie aussi `direction` (vecteur unitaire + angle) pour pouvoir,
+    # On renvoie aussi `consigne` (angle + vecteur unitaire) pour pouvoir,
     # plus tard, l'envoyer au robot ou l'enregistrer.
-    return frame_annotee, direction
+    return frame_annotee, consigne
 
 
 def lancer_sur_video():

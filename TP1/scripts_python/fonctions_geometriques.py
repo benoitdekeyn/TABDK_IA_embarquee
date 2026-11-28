@@ -1,7 +1,7 @@
 """
 Fonctions géométriques sur les contours des lignes :
 - equations_bords_lignes(contours_lignes, frame_shape, degre=2) -> dict d'équations y = P(x)
-- calculer_vecteur_direction(masque_lignes, masque_route=None, ...) -> dict (vecteur, angle, cible) ou None
+- calculer_vecteur_direction(masque_lignes, masque_route=None, ...) -> (consigne ou None, modele_largeur)
 """
 
 import cv2 as cv
@@ -136,90 +136,225 @@ def _lire_bords_masque(masque_lignes, px_y, demi_bande):
     return px_gauche, px_droit
 
 
-def calculer_vecteur_direction(masque_lignes, masque_route=None, hauteur_visee=0.6, demi_bande=5, part_route_min=0.5):
+def _est_route(masque_route, px_y, px_x1, px_x2, part_route_min):
     """
-    Cas "ligne droite" (2 lignes visibles) : calcule le vecteur directionnel que
-    le robot doit suivre, dans le même repère que `equations_bords_lignes`
-    (O = coin bas-droit, X vers le haut, Y vers la gauche).
+    Vrai si, sur la ligne de pixels `px_y`, le segment [px_x1, px_x2] est majoritairement
+    de la route (au moins `part_route_min`). Toujours vrai si `masque_route` vaut None.
+    Seuil < 100 % car passages piétons et flèches sont exclus du masque route.
+    """
+    if masque_route is None:
+        return True
+    w = masque_route.shape[1]
+    debut = int(np.clip(round(min(px_x1, px_x2)), 0, w - 1))
+    fin = int(np.clip(round(max(px_x1, px_x2)), 0, w - 1))
+    segment = masque_route[px_y, debut:fin + 1]
+    return segment.size > 0 and np.mean(segment > 0) >= part_route_min
 
-    - Robot : bas-centre de l'image -> (X = 0, Y = (w - 1) / 2)
-    - Ligne de visée : horizontale à `hauteur_visee` de l'image (0 = haut, 1 = bas)
-    - Bords : lus directement dans `masque_lignes` autour de la ligne de visée
-      (moyenne sur 2 * demi_bande + 1 lignes de pixels), sans passer par les
-      polynômes : les extrémités arrondies des lignes n'influencent plus le résultat.
-    - Cible : milieu des bords intérieurs gauche et droit sur la ligne de visée
-    - Contrôle (si `masque_route` est fourni) : entre les deux bords, au moins
-      `part_route_min` des pixels doivent être de la route, sinon les deux bords
-      trouvés ne délimitent pas une voie (ex. : les bordures d'un îlot vert).
 
-    Retourne None si les deux bords ne sont pas trouvés sur la ligne de visée
-    ou si l'espace entre eux n'est pas de la route, sinon :
+def _ajuster_modele_largeur(
+    lectures, masque_route, part_route_min, h, px_y_haut, nb_min=5, ecart_y_min=40, fuite_max_hauteurs=3.0
+):
+    """
+    Ajuste la largeur de voie (px) en fonction de la hauteur : largeur(px_y) = a * px_y + b,
+    sur les lignes de pixels où les DEUX bords sont lus et délimitent bien de la route.
+
+    Pourquoi une droite : à cause de la perspective, la voie paraît plus large en bas
+    de l'image qu'en haut ; pour un sol plat, cette largeur varie linéairement avec la hauteur
+    et s'annule au point de fuite (là où les deux bords se rejoignent).
+
+    Retourne `(a, b)` ou None si les mesures sont insuffisantes ou incohérentes.
+    """
+    ys, largeurs = [], []
+    for px_y, px_gauche, px_droit in lectures:
+        if px_gauche is None or px_droit is None:
+            continue
+        if not _est_route(masque_route, px_y, px_gauche, px_droit, part_route_min):
+            continue
+        ys.append(px_y)
+        largeurs.append(px_droit - px_gauche)
+
+    # Il faut assez de mesures, réparties sur une hauteur suffisante, pour que la pente ait un sens.
+    if len(ys) < nb_min or max(ys) - min(ys) < ecart_y_min:
+        return None
+
+    a, b = np.polyfit(ys, largeurs, 1)
+    # Contrôle de cohérence n°1 : la voie DOIT s'élargir vers le bas (a > 0).
+    if a <= 0:
+        return None
+    # Contrôle de cohérence n°2 : le point de fuite (largeur nulle, px_y = -b / a) doit être
+    # au-dessus de la zone lue, mais pas "à l'infini". Une largeur presque constante (a ~ 0)
+    # repousse le point de fuite très loin : c'est typiquement un bord d'îlot arrondi pris
+    # pour une ligne au carrefour -> mesure rejetée, on garde l'ancien modèle.
+    y_fuite = -b / a
+    if not (-fuite_max_hauteurs * h <= y_fuite <= px_y_haut):
+        return None
+    return float(a), float(b)
+
+
+def _direction_sur_ligne(px_y, px_gauche, px_droit, modele_largeur, masque_route, part_route_min, h, w):
+    """
+    Applique les règles de visée sur UNE ligne de pixels `px_y` (bords déjà lus) :
+    1. "2 lignes"     : les deux bords sont lus -> cible = leur milieu
+    2. "bord gauche"  : seul le bord gauche     -> cible = bord gauche + largeur(px_y) / 2
+    3. "bord droit"   : seul le bord droit      -> cible = bord droit  - largeur(px_y) / 2
+    puis vérifie que la zone entre le(s) bord(s) et la cible est majoritairement de la route.
+
+    Retourne None si aucune règle ne s'applique, sinon :
     {
-        "vecteur": (vx, vy),        # vecteur unitaire robot -> cible
-        "angle_deg": float,         # 0 = tout droit, > 0 = tourner à gauche, < 0 = à droite
-        "cible": (X, Y),            # point visé dans le repère
-        "bord_gauche": (X, Y),      # bord intérieur de la ligne gauche sur la ligne de visée
-        "bord_droit": (X, Y),       # bord intérieur de la ligne droite sur la ligne de visée
-        "distance_gauche": float,   # distance (px) entre le point visé et le bord gauche
-        "distance_droite": float,   # distance (px) entre le point visé et le bord droit
+        "mode": str,                        # "2 lignes", "bord gauche" ou "bord droit"
+        "hauteur_visee": float,             # hauteur de la ligne (0 = haut, 1 = bas)
+        "angle_deg": float,                 # angle robot -> cible (> 0 = à gauche)
+        "ecart_lateral_px": float,          # décalage cible / axe du robot (> 0 = cible à gauche)
+        "cible": (X, Y),                    # point visé dans le repère
+        "bord_gauche": (X, Y) | None,
+        "bord_droit": (X, Y) | None,
+        "distance_gauche": float | None,    # distance (px) point visé <-> bord gauche
+        "distance_droite": float | None,    # distance (px) point visé <-> bord droit
+        "demi_voie_px": float,              # demi-largeur de voie à cette hauteur
+    }
+    """
+    if px_gauche is not None and px_droit is not None:
+        mode = "2 lignes"
+        px_cible = (px_gauche + px_droit) / 2.0
+        demi_voie = (px_droit - px_gauche) / 2.0
+    elif modele_largeur is not None and (px_gauche is not None or px_droit is not None):
+        # Un seul bord : demi-largeur donnée par le modèle À CETTE HAUTEUR (perspective).
+        a, b = modele_largeur
+        demi_voie = (a * px_y + b) / 2.0
+        if px_gauche is not None:
+            mode, px_cible = "bord gauche", px_gauche + demi_voie
+        else:
+            mode, px_cible = "bord droit", px_droit - demi_voie
+    else:
+        return None
+
+    # On ne vise pas hors de la route (ex. : bordures d'un îlot).
+    points = [p for p in (px_gauche, px_droit, px_cible) if p is not None]
+    if not _est_route(masque_route, px_y, min(points), max(points), part_route_min):
+        return None
+
+    # Passage pixels -> repère (X vers le haut, Y vers la gauche).
+    x_visee = float((h - 1) - px_y)
+    y_robot = (w - 1) / 2.0     # robot = milieu du bas de l'image (caméra centrée)
+    y_cible = (w - 1) - px_cible
+    y_gauche = (w - 1) - px_gauche if px_gauche is not None else None
+    y_droite = (w - 1) - px_droit if px_droit is not None else None
+    ecart = y_cible - y_robot
+
+    return {
+        "mode": mode,
+        "hauteur_visee": px_y / (h - 1),
+        "angle_deg": float(np.degrees(np.arctan2(ecart, x_visee))),
+        "ecart_lateral_px": float(ecart),
+        "cible": (x_visee, float(y_cible)),
+        "bord_gauche": (x_visee, float(y_gauche)) if y_gauche is not None else None,
+        "bord_droit": (x_visee, float(y_droite)) if y_droite is not None else None,
+        "distance_gauche": float(abs(y_gauche - y_cible)) if y_gauche is not None else None,
+        "distance_droite": float(abs(y_cible - y_droite)) if y_droite is not None else None,
+        "demi_voie_px": float(demi_voie),
+    }
+
+
+def calculer_vecteur_direction(
+    masque_lignes,
+    masque_route=None,
+    hauteur_bas=0.9,
+    hauteur_separation=0.65,
+    hauteur_haut=0.35,
+    pas_px=10,
+    demi_bande=5,
+    part_route_min=0.5,
+    modele_largeur=None,
+    lissage_modele=0.3,
+    gain_lateral_deg=20.0,
+):
+    """
+    Calcule la consigne de direction du robot avec deux visées, dans le même repère
+    que `equations_bords_lignes` (O = coin bas-droit, X vers le haut, Y vers la gauche).
+    Hauteurs exprimées en fraction de l'image (0 = haut, 1 = bas).
+
+    - Visée PROCHE (partie basse, de `hauteur_bas` à `hauteur_separation`) : 1re ligne
+      exploitable en partant du bas -> mesure précise du décalage du robot dans sa voie.
+    - Visée LOINTAINE (partie haute, de `hauteur_haut` à `hauteur_separation`) : 1re ligne
+      exploitable en partant du haut -> angle vers la voie plus loin, pour anticiper.
+    - Consigne : angle_lointain + gain_lateral_deg * écart_normalisé, où l'écart normalisé
+      (décalage proche / demi-largeur de voie) vaut 0 au centre et +/-1 sur un bord.
+      Si une visée manque, on utilise l'autre seule.
+
+    `modele_largeur` : `(a, b)` tel que largeur(px_y) = a * px_y + b, mémorisé par
+    l'appelant (ou None). À chaque frame où une mesure cohérente est possible, il est
+    rapproché de cette mesure d'une fraction `lissage_modele` (0 = figé, 1 = remplacé).
+
+    Retourne `(consigne, modele_largeur)` : le modèle est à mémoriser par l'appelant ;
+    `consigne` vaut None si aucune visée n'est possible, sinon :
+    {
+        "angle_deg": float,             # angle à suivre (0 = tout droit, > 0 = à gauche)
+        "vecteur": (vx, vy),            # vecteur unitaire correspondant (X avant, Y gauche)
+        "ecart_normalise": float|None,  # décalage dans la voie (> 0 = centre de voie à gauche)
+        "proche": dict | None,          # détail de la visée proche (cf. _direction_sur_ligne)
+        "loin": dict | None,            # détail de la visée lointaine
     }
     """
     h, w = masque_lignes.shape[:2]
 
-    # 1. Ligne de visée : on regarde "un peu devant" le robot, comme un conducteur.
-    #    hauteur_visee est mesurée depuis le haut de l'image (0 = haut, 1 = bas),
-    #    alors que l'axe X du repère part du bas -> on inverse.
-    px_y_visee = int(round(hauteur_visee * (h - 1)))
-    x_visee = float((h - 1) - px_y_visee)
+    # 1. Lecture des bords sur toute la zone autorisée, du bas (proche) vers le haut (loin).
+    px_y_bas = int(round(hauteur_bas * (h - 1)))
+    px_y_sep = int(round(hauteur_separation * (h - 1)))
+    px_y_haut = int(round(hauteur_haut * (h - 1)))
+    lectures = [
+        (px_y, *_lire_bords_masque(masque_lignes, px_y, demi_bande))
+        for px_y in range(px_y_bas, px_y_haut - 1, -pas_px)
+    ]
 
-    # 2. Position du robot : la caméra est supposée centrée sur le robot,
-    #    donc le robot est au milieu du bas de l'image (X = 0, Y = milieu de la largeur).
-    y_robot = (w - 1) / 2.0
+    # 2. Mise à jour du modèle largeur(hauteur) avec toutes les lignes où les 2 bords sont lus.
+    nouveau_modele = _ajuster_modele_largeur(lectures, masque_route, part_route_min, h, px_y_haut)
+    if nouveau_modele is not None:
+        if modele_largeur is None:
+            modele_largeur = nouveau_modele        # 1re mesure : on la prend telle quelle
+        else:
+            # Lissage : le modèle évolue progressivement. Une frame isolée un peu fausse
+            # (lignes mal détectées, caméra qui bouge) ne peut plus le faire basculer d'un coup.
+            modele_largeur = tuple(
+                (1 - lissage_modele) * ancien + lissage_modele * nouveau
+                for ancien, nouveau in zip(modele_largeur, nouveau_modele)
+            )
 
-    # 3. Lecture directe des bords intérieurs dans le masque, autour de la ligne de visée.
-    px_gauche, px_droit = _lire_bords_masque(masque_lignes, px_y_visee, demi_bande)
-
-    # 4. Cas "ligne droite" uniquement : il faut trouver les DEUX bords,
-    #    sinon on ne sait pas encore faire.
-    if px_gauche is None or px_droit is None:
+    def premiere_visee(lignes):
+        """1re ligne de `lignes` (dans l'ordre donné) où une règle s'applique, ou None."""
+        for px_y, px_gauche, px_droit in lignes:
+            visee = _direction_sur_ligne(
+                px_y, px_gauche, px_droit, modele_largeur, masque_route, part_route_min, h, w
+            )
+            if visee is not None:
+                return visee
         return None
 
-    # 4 bis. Contrôle "on est bien sur une voie" : deux bords jaunes ne suffisent pas,
-    #        ceux d'un îlot vert passent aussi le test précédent. On vérifie donc que
-    #        l'espace ENTRE les deux bords est majoritairement de la route.
-    #        (Seuil < 100 % car passages piétons et flèches sont exclus du masque route.)
-    if masque_route is not None:
-        entre_bords = masque_route[px_y_visee, int(round(px_gauche)):int(round(px_droit)) + 1]
-        if entre_bords.size == 0 or np.mean(entre_bords > 0) < part_route_min:
-            return None
+    # 3. Visée proche : partie basse, on remonte depuis le bas.
+    proche = premiere_visee([l for l in lectures if l[0] >= px_y_sep])
+    # 4. Visée lointaine : partie haute, on descend depuis le seuil max (le plus loin possible).
+    loin = premiere_visee([l for l in reversed(lectures) if l[0] < px_y_sep])
 
-    # Passage pixels -> repère (Y vers la gauche) pour rester cohérent avec le reste.
-    y_gauche = (w - 1) - px_gauche
-    y_droite = (w - 1) - px_droit
+    if proche is None and loin is None:
+        return None, modele_largeur
 
-    # 5. Point visé : le milieu du segment entre les deux bords = le centre de la voie.
-    y_cible = (y_gauche + y_droite) / 2.0
+    # 5. Combinaison. L'écart normalisé ramène le décalage à la largeur de voie :
+    #    0 = robot centré, +1 = robot collé au bord droit (le centre de voie est à sa gauche).
+    ecart_normalise = None
+    if proche is not None and proche["demi_voie_px"] > 0:
+        ecart_normalise = proche["ecart_lateral_px"] / proche["demi_voie_px"]
 
-    # 6. Vecteur robot -> cible. Composante X = distance "vers l'avant",
-    #    composante Y = décalage latéral (positif = la cible est à gauche du robot).
-    vx, vy = x_visee, y_cible - y_robot
+    angle = 0.0
+    if loin is not None:
+        angle += loin["angle_deg"]                      # anticiper : direction de la voie plus loin
+    if ecart_normalise is not None:
+        angle += gain_lateral_deg * ecart_normalise     # rester au milieu : correction du décalage
 
-    # 7. On le normalise (longueur 1) pour ne garder que la direction,
-    #    et on en déduit l'angle par rapport à "tout droit" (axe X).
-    norme = float(np.hypot(vx, vy))
-
-    # 8. Distances (en pixels, le long de la ligne de visée) entre le point visé
-    #    et chaque bord. Les trois points ont le même X, donc seule la différence
-    #    en Y compte. Recalculées à chaque frame -> elles suivent la largeur de voie.
-    distance_gauche = float(abs(y_gauche - y_cible))
-    distance_droite = float(abs(y_cible - y_droite))
-
-    return {
-        "vecteur": (vx / norme, vy / norme),
-        "angle_deg": float(np.degrees(np.arctan2(vy, vx))),
-        "cible": (float(x_visee), float(y_cible)),
-        "bord_gauche": (float(x_visee), float(y_gauche)),
-        "bord_droit": (float(x_visee), float(y_droite)),
-        "distance_gauche": distance_gauche,
-        "distance_droite": distance_droite,
+    theta = np.radians(angle)
+    consigne = {
+        "angle_deg": float(angle),
+        "vecteur": (float(np.cos(theta)), float(np.sin(theta))),
+        "ecart_normalise": None if ecart_normalise is None else float(ecart_normalise),
+        "proche": proche,
+        "loin": loin,
     }
+    return consigne, modele_largeur

@@ -6,7 +6,7 @@ Fonctions d'annotation sur une frame OpenCV à partir de données calculées en 
 - surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
 - dessiner_pourcentages(frame, pourcentages)
-- annoter_vecteur_direction(frame, direction, ...)
+- annoter_vecteur_direction(frame, consigne, ...)
 """
 
 import cv2 as cv
@@ -244,87 +244,112 @@ def _tracer_pointilles(image, p1, p2, couleur, epaisseur, longueur_tiret=12, lon
         cv.line(image, a, b, couleur, epaisseur, cv.LINE_AA)
 
 
+def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segment, afficher_segment, afficher_distances):
+    """Dessine une visée (proche ou lointaine) : pointillés bord(s) <-> cible, distances, point visé."""
+    h, w = sortie.shape[:2]
+    # En mode "bord gauche" / "bord droit", l'un des deux bords vaut None.
+    cible_px = _repere_vers_pixel(visee["cible"], h, w)
+    bords = [
+        (_repere_vers_pixel(visee[cle_bord], h, w), visee[cle_dist])
+        for cle_bord, cle_dist in (("bord_gauche", "distance_gauche"), ("bord_droit", "distance_droite"))
+        if visee[cle_bord] is not None
+    ]
+
+    # Segment(s) bord <-> point visé, discret(s) à l'œil : pointillés sur un calque,
+    # puis mélangés à l'image avec une opacité réduite.
+    if afficher_segment:
+        calque = sortie.copy()
+        for bord_px, _ in bords:
+            _tracer_pointilles(calque, bord_px, cible_px, couleur_segment, 2)
+            cv.circle(calque, bord_px, 5, couleur_segment, -1, cv.LINE_AA)
+        sortie = cv.addWeighted(calque, opacite_segment, sortie, 1 - opacite_segment, 0)
+
+    # Distances point visé <-> bords, au milieu de chaque demi-segment, au-dessus de la ligne.
+    if afficher_distances:
+        for bord_px, distance in bords:
+            texte_dist = f"{distance:.0f} px"
+            (tw_d, _), _ = cv.getTextSize(texte_dist, cv.FONT_HERSHEY_SIMPLEX, 0.55, 2)
+            milieu_x = (bord_px[0] + cible_px[0]) // 2
+            position = (milieu_x - tw_d // 2, cible_px[1] - 12)
+            cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4, cv.LINE_AA)
+            cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv.LINE_AA)
+
+    cv.circle(sortie, cible_px, 10, couleur_point, -1, cv.LINE_AA)
+    cv.circle(sortie, cible_px, 10, (255, 255, 255), 2, cv.LINE_AA)
+    return sortie
+
+
 def annoter_vecteur_direction(
     frame,
-    direction,
+    consigne,
     couleur=(0, 0, 255),
+    couleur_loin=(0, 0, 255),
+    couleur_proche=(0, 165, 255),
     epaisseur=6,
+    longueur_fleche=0.4,
     couleur_segment=(255, 255, 255),
     opacite_segment=0.5,
     afficher_segment=True,
     afficher_distances=True,
-    afficher_robot=True,
-    couleur_robot=(255, 120, 0),
+    afficher_consigne=True,
 ):
     """
-    Dessine sur une copie de `frame` le vecteur directionnel calculé par
-    `calculer_vecteur_direction` :
-    - (si `afficher_segment`) le segment entre les bords intérieurs des deux lignes
-      (pointillés semi-transparents), dont le milieu est le point visé ;
-    - (si `afficher_distances`) la distance en pixels entre le point visé et chaque bord ;
-    - la flèche du bas-centre (robot) vers ce point visé ;
-    - l'angle à suivre (ou "indisponible" si `direction` vaut None) ;
-    - (si `afficher_robot`) la position supposée du robot (bas-centre), affichée même sans direction.
+    Dessine sur une copie de `frame` la consigne calculée par `calculer_vecteur_direction` :
+    - pour chaque visée (lointaine en rouge, proche en orange) : le point visé et,
+      (si `afficher_segment`) les pointillés bord(s) <-> point visé,
+      (si `afficher_distances`) les distances point visé <-> bords ;
+    - (si `afficher_consigne`) la flèche de consigne, partant du bas-centre (robot) dans la
+      direction `angle_deg`, de longueur fixe (`longueur_fleche` x hauteur de l'image) ;
+    - un cartouche : (si `afficher_consigne`) angle de consigne, puis détail des deux visées.
     """
     sortie = frame.copy()
     h, w = sortie.shape[:2]
 
-    # Position supposée du robot : caméra centrée sur le robot -> milieu du bas de l'image.
-    # Le point est remonté de son rayon pour être entièrement visible.
-    rayon_robot = 12
-    robot_px = (w // 2, h - 1 - rayon_robot)
-
-    if direction is None:
-        texte = "Direction : indisponible"
+    if consigne is None:
+        lignes = ["Consigne : indisponible" if afficher_consigne else "Visees : indisponibles"]
     else:
-        # Passage du repère géométrique aux pixels pour pouvoir dessiner.
-        cible_px = _repere_vers_pixel(direction["cible"], h, w)
-        bord_g_px = _repere_vers_pixel(direction["bord_gauche"], h, w)
-        bord_d_px = _repere_vers_pixel(direction["bord_droit"], h, w)
+        # 1. Les deux visées (la proche est dessinée en dernier pour rester visible en bas).
+        for visee, couleur_point in ((consigne["loin"], couleur_loin), (consigne["proche"], couleur_proche)):
+            if visee is not None:
+                sortie = _dessiner_visee(
+                    sortie, visee, couleur_point, couleur_segment, opacite_segment,
+                    afficher_segment, afficher_distances,
+                )
 
-        # 1. Segment bord gauche <-> bord droit, discret à l'œil : tracé en pointillés
-        #    sur un calque, puis mélangé à l'image avec une opacité réduite.
-        if afficher_segment:
-            calque = sortie.copy()
-            _tracer_pointilles(calque, bord_g_px, bord_d_px, couleur_segment, 2)
-            for bord in (bord_g_px, bord_d_px):
-                cv.circle(calque, bord, 5, couleur_segment, -1, cv.LINE_AA)
-            sortie = cv.addWeighted(calque, opacite_segment, sortie, 1 - opacite_segment, 0)
+        # 2. Flèche de consigne : longueur fixe, orientée selon l'angle final.
+        #    angle > 0 = vers la gauche, donc vers les x pixels décroissants.
+        if afficher_consigne:
+            robot_px = (w // 2, h - 1)
+            theta = np.radians(consigne["angle_deg"])
+            longueur = longueur_fleche * h
+            bout_px = (
+                int(round(robot_px[0] - longueur * np.sin(theta))),
+                int(round(robot_px[1] - longueur * np.cos(theta))),
+            )
+            cv.arrowedLine(sortie, robot_px, bout_px, couleur, epaisseur, cv.LINE_AA, tipLength=0.15)
 
-        # 1 bis. Distances point visé <-> bords, écrites au milieu de chaque demi-segment,
-        #        juste au-dessus de la ligne de visée.
-        if afficher_distances:
-            for bord_px, distance in (
-                (bord_g_px, direction["distance_gauche"]),
-                (bord_d_px, direction["distance_droite"]),
-            ):
-                texte_dist = f"{distance:.0f} px"
-                (tw_d, _), _ = cv.getTextSize(texte_dist, cv.FONT_HERSHEY_SIMPLEX, 0.55, 2)
-                milieu_x = (bord_px[0] + cible_px[0]) // 2
-                position = (milieu_x - tw_d // 2, cible_px[1] - 12)
-                cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4, cv.LINE_AA)
-                cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv.LINE_AA)
+        # 3. Texte : consigne (si affichée) puis détail de chaque visée.
+        lignes = [f"Consigne : angle = {consigne['angle_deg']:+.1f} deg"] if afficher_consigne else []
+        loin, proche = consigne["loin"], consigne["proche"]
+        lignes.append(
+            f"Loin   [{loin['mode']}, visee {loin['hauteur_visee']:.2f}] : angle {loin['angle_deg']:+.1f} deg"
+            if loin is not None else "Loin   : indisponible"
+        )
+        lignes.append(
+            f"Proche [{proche['mode']}, visee {proche['hauteur_visee']:.2f}] : "
+            f"ecart {consigne['ecart_normalise']:+.2f}"
+            if proche is not None and consigne["ecart_normalise"] is not None else "Proche : indisponible"
+        )
 
-        # 2. Vecteur directionnel : flèche épaisse du robot (bas-centre) vers le milieu du segment.
-        cv.arrowedLine(sortie, robot_px, cible_px, couleur, epaisseur, cv.LINE_AA, tipLength=0.12)
-        cv.circle(sortie, cible_px, 10, couleur, -1, cv.LINE_AA)
-
-        texte = f"Direction : angle = {direction['angle_deg']:+.1f} deg"
-
-    # 2 bis. Point "robot", dessiné après la flèche pour rester par-dessus.
-    if afficher_robot:
-        cv.circle(sortie, robot_px, rayon_robot, couleur_robot, -1, cv.LINE_AA)
-        cv.circle(sortie, robot_px, rayon_robot, (255, 255, 255), 2, cv.LINE_AA)
-        cv.putText(sortie, "Robot", (robot_px[0] + rayon_robot + 6, robot_px[1] + 6),
-                   cv.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4, cv.LINE_AA)
-        cv.putText(sortie, "Robot", (robot_px[0] + rayon_robot + 6, robot_px[1] + 6),
-                   cv.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv.LINE_AA)
-
-    # 3. Cartouche de texte en bas à gauche (fond sombre semi-transparent pour la lisibilité).
-    police = cv.FONT_HERSHEY_SIMPLEX
-    (tw, th), _ = cv.getTextSize(texte, police, 0.6, 2)
-    x0, y0, x1, y1 = 6, h - th - 18, 6 + tw + 12, h - 6
+    # 4. Cartouche de texte en bas à gauche (fond sombre semi-transparent pour la lisibilité).
+    police, echelle, ep = cv.FONT_HERSHEY_SIMPLEX, 0.6, 2
+    tailles = [cv.getTextSize(l, police, echelle, ep)[0] for l in lignes]
+    hauteur_ligne = max(t[1] for t in tailles) + 8
+    x0, x1 = 6, 6 + max(t[0] for t in tailles) + 12
+    y1 = h - 6
+    y0 = y1 - hauteur_ligne * len(lignes) - 6
     sortie[y0:y1, x0:x1] = cv.addWeighted(sortie[y0:y1, x0:x1], 0.35, np.zeros_like(sortie[y0:y1, x0:x1]), 0.65, 0)
-    cv.putText(sortie, texte, (x0 + 6, y1 - 6), police, 0.6, (255, 255, 255), 2, cv.LINE_AA)
+    for i, ligne in enumerate(lignes):
+        cv.putText(sortie, ligne, (x0 + 6, y0 + 6 + hauteur_ligne * (i + 1) - 6), police, echelle, (255, 255, 255), ep, cv.LINE_AA)
 
     return sortie
