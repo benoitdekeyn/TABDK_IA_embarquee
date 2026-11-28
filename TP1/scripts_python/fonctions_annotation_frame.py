@@ -6,6 +6,7 @@ Fonctions d'annotation sur une frame OpenCV à partir de données calculées en 
 - surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
 - dessiner_pourcentages(frame, pourcentages)
+- annoter_vecteur_direction(frame, direction, ...)
 """
 
 import cv2 as cv
@@ -215,5 +216,115 @@ def dessiner_pourcentages(frame, metriques):
             cv.LINE_AA,
         )
         y_texte += hauteur_ligne + espacement
+
+    return sortie
+
+
+def _repere_vers_pixel(point_repere, h, w):
+    """
+    Convertit un point (X, Y) du repère géométrique (O = coin bas-droit,
+    X vers le haut, Y vers la gauche) en coordonnées pixel (px_x, px_y) OpenCV.
+    """
+    x_repere, y_repere = point_repere
+    return int(round((w - 1) - y_repere)), int(round((h - 1) - x_repere))
+
+
+def _tracer_pointilles(image, p1, p2, couleur, epaisseur, longueur_tiret=12, longueur_espace=8):
+    """OpenCV ne sait pas tracer de pointillés : on découpe le segment p1 -> p2 en petits tirets."""
+    p1, p2 = np.array(p1, dtype=float), np.array(p2, dtype=float)
+    longueur = float(np.linalg.norm(p2 - p1))
+    if longueur == 0:
+        return
+    direction = (p2 - p1) / longueur
+    pas = longueur_tiret + longueur_espace
+    for debut in np.arange(0.0, longueur, pas):
+        fin = min(debut + longueur_tiret, longueur)
+        a = tuple(np.round(p1 + direction * debut).astype(int))
+        b = tuple(np.round(p1 + direction * fin).astype(int))
+        cv.line(image, a, b, couleur, epaisseur, cv.LINE_AA)
+
+
+def annoter_vecteur_direction(
+    frame,
+    direction,
+    couleur=(0, 0, 255),
+    epaisseur=6,
+    couleur_segment=(255, 255, 255),
+    opacite_segment=0.5,
+    afficher_segment=True,
+    afficher_distances=True,
+    afficher_robot=True,
+    couleur_robot=(255, 120, 0),
+):
+    """
+    Dessine sur une copie de `frame` le vecteur directionnel calculé par
+    `calculer_vecteur_direction` :
+    - (si `afficher_segment`) le segment entre les bords intérieurs des deux lignes
+      (pointillés semi-transparents), dont le milieu est le point visé ;
+    - (si `afficher_distances`) la distance en pixels entre le point visé et chaque bord ;
+    - la flèche du bas-centre (robot) vers ce point visé ;
+    - l'angle à suivre (ou "indisponible" si `direction` vaut None) ;
+    - (si `afficher_robot`) la position supposée du robot (bas-centre), affichée même sans direction.
+    """
+    sortie = frame.copy()
+    h, w = sortie.shape[:2]
+
+    # Position supposée du robot : caméra centrée sur le robot -> milieu du bas de l'image.
+    # Le point est remonté de son rayon pour être entièrement visible.
+    rayon_robot = 12
+    robot_px = (w // 2, h - 1 - rayon_robot)
+
+    if direction is None:
+        texte = "Direction : indisponible"
+    else:
+        # Passage du repère géométrique aux pixels pour pouvoir dessiner.
+        cible_px = _repere_vers_pixel(direction["cible"], h, w)
+        bord_g_px = _repere_vers_pixel(direction["bord_gauche"], h, w)
+        bord_d_px = _repere_vers_pixel(direction["bord_droit"], h, w)
+
+        # 1. Segment bord gauche <-> bord droit, discret à l'œil : tracé en pointillés
+        #    sur un calque, puis mélangé à l'image avec une opacité réduite.
+        if afficher_segment:
+            calque = sortie.copy()
+            _tracer_pointilles(calque, bord_g_px, bord_d_px, couleur_segment, 2)
+            for bord in (bord_g_px, bord_d_px):
+                cv.circle(calque, bord, 5, couleur_segment, -1, cv.LINE_AA)
+            sortie = cv.addWeighted(calque, opacite_segment, sortie, 1 - opacite_segment, 0)
+
+        # 1 bis. Distances point visé <-> bords, écrites au milieu de chaque demi-segment,
+        #        juste au-dessus de la ligne de visée.
+        if afficher_distances:
+            for bord_px, distance in (
+                (bord_g_px, direction["distance_gauche"]),
+                (bord_d_px, direction["distance_droite"]),
+            ):
+                texte_dist = f"{distance:.0f} px"
+                (tw_d, _), _ = cv.getTextSize(texte_dist, cv.FONT_HERSHEY_SIMPLEX, 0.55, 2)
+                milieu_x = (bord_px[0] + cible_px[0]) // 2
+                position = (milieu_x - tw_d // 2, cible_px[1] - 12)
+                cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4, cv.LINE_AA)
+                cv.putText(sortie, texte_dist, position, cv.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv.LINE_AA)
+
+        # 2. Vecteur directionnel : flèche épaisse du robot (bas-centre) vers le milieu du segment.
+        cv.arrowedLine(sortie, robot_px, cible_px, couleur, epaisseur, cv.LINE_AA, tipLength=0.12)
+        cv.circle(sortie, cible_px, 10, couleur, -1, cv.LINE_AA)
+
+        texte = f"Direction : angle = {direction['angle_deg']:+.1f} deg"
+
+    # 2 bis. Point "robot", dessiné après la flèche pour rester par-dessus.
+    if afficher_robot:
+        cv.circle(sortie, robot_px, rayon_robot, couleur_robot, -1, cv.LINE_AA)
+        cv.circle(sortie, robot_px, rayon_robot, (255, 255, 255), 2, cv.LINE_AA)
+        cv.putText(sortie, "Robot", (robot_px[0] + rayon_robot + 6, robot_px[1] + 6),
+                   cv.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4, cv.LINE_AA)
+        cv.putText(sortie, "Robot", (robot_px[0] + rayon_robot + 6, robot_px[1] + 6),
+                   cv.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv.LINE_AA)
+
+    # 3. Cartouche de texte en bas à gauche (fond sombre semi-transparent pour la lisibilité).
+    police = cv.FONT_HERSHEY_SIMPLEX
+    (tw, th), _ = cv.getTextSize(texte, police, 0.6, 2)
+    x0, y0, x1, y1 = 6, h - th - 18, 6 + tw + 12, h - 6
+    sortie[y0:y1, x0:x1] = cv.addWeighted(sortie[y0:y1, x0:x1], 0.35, np.zeros_like(sortie[y0:y1, x0:x1]), 0.65, 0)
+    cv.putText(sortie, texte, (x0 + 6, y1 - 6), police, 0.6, (255, 255, 255), 2, cv.LINE_AA)
 
     return sortie

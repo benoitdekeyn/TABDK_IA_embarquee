@@ -4,8 +4,8 @@ puis calculs géométriques et annotations de consigne.
 """
 
 from detecter_route_et_lignes import detecter_route_lignes
-from fonctions_annotation_frame import annoter_courbes_lignes
-from fonctions_geometriques import equations_bords_lignes
+from fonctions_annotation_frame import annoter_courbes_lignes, annoter_vecteur_direction
+from fonctions_geometriques import calculer_vecteur_direction, equations_bords_lignes
 import player_live_camera as camera
 import player_video as video
 
@@ -18,6 +18,9 @@ COULEUR_COURBE_INT = (0, 255, 0)        # Vert (BGR)
 COULEUR_COURBE_EXT = (255, 255, 0)      # Cyan (BGR)
 EPAISSEUR_COURBES = 0
 AFFICHER_EQUATIONS = True
+HAUTEUR_VISEE = 0.4                    # Ligne de visée à x % de la hauteur (0 = tout enhaut, 1 = bas)
+DEMI_BANDE_LECTURE = 5                 # Bords lus sur 2 * 5 + 1 = 11 lignes de pixels autour de la visée, puis moyennés
+PART_ROUTE_MIN = 0.5                   # Part minimale de route entre les deux bords pour accepter la direction
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video_miniville.mp4"
@@ -50,7 +53,32 @@ def traiter_une_frame(frame, frame_size):
         afficher_equations=AFFICHER_EQUATIONS,
     )
 
-    return frame_annotee
+    # 3. Vecteur directionnel à suivre (cas ligne droite : 2 lignes visibles).
+    #    On vise le milieu des bords intérieurs des deux lignes sur une ligne horizontale
+    #    placée à HAUTEUR_VISEE ; `direction` vaut None si ce n'est pas possible.
+    #    Les bords sont lus directement dans le masque des lignes (pas dans les polynômes,
+    #    qui ne servent plus qu'à l'affichage).
+    #    Le masque route sert à rejeter les cas où l'espace entre les deux bords
+    #    n'est pas de la route (ex. : les deux bordures d'un îlot vert).
+    masque_route, masque_lignes = masques
+    direction = calculer_vecteur_direction(
+        masque_lignes,
+        masque_route=masque_route,
+        hauteur_visee=HAUTEUR_VISEE,
+        demi_bande=DEMI_BANDE_LECTURE,
+        part_route_min=PART_ROUTE_MIN,
+    )
+    frame_annotee = annoter_vecteur_direction(
+        frame_annotee,
+        direction,
+        afficher_segment=True,      # pointillés entre les deux bords (False pour masquer)
+        afficher_distances=True,    # distances point visé <-> bords (False pour masquer)
+        afficher_robot=True,        # point indiquant la position supposée du robot (False pour masquer)
+    )
+
+    # On renvoie aussi `direction` (vecteur unitaire + angle) pour pouvoir,
+    # plus tard, l'envoyer au robot ou l'enregistrer.
+    return frame_annotee, direction
 
 
 def lancer_sur_video():
@@ -59,7 +87,7 @@ def lancer_sur_video():
         while video.video_player_step():
             ret, frame = video.get_frame()
             if ret:
-                frame_annotee = traiter_une_frame(frame, FRAME_SIZE)
+                frame_annotee, _ = traiter_une_frame(frame, FRAME_SIZE)
                 video.update_window(frame_annotee)
     finally:
         video.fermer_video()
@@ -79,7 +107,7 @@ def lancer_sur_camera():
             if not ret:
                 break
             frame_size = (frame.shape[1], frame.shape[0])
-            frame_annotee = traiter_une_frame(frame, frame_size)
+            frame_annotee, _ = traiter_une_frame(frame, frame_size)
             if not camera.update_window(frame_annotee):
                 break
     finally:
