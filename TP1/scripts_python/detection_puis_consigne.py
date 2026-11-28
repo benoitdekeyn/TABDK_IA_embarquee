@@ -14,6 +14,10 @@ SOURCE = "video"  # "video" ou "camera"
 
 # --- Paramètres d'annotations géométriques / consigne ---
 DEGRE_COURBE_LIGNES = 2                 # 1 = droite, 2 = parabole
+COULEUR_COURBE_INT = (0, 255, 0)        # Vert (BGR)
+COULEUR_COURBE_EXT = (255, 255, 0)      # Cyan (BGR)
+EPAISSEUR_COURBES = 2
+AFFICHER_EQUATIONS = True
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video_miniville.mp4"
@@ -35,9 +39,16 @@ def traiter_une_frame(frame, frame_size):
     frame_annotee, masques, contours = detecter_route_lignes(frame, frame_size)
     contours_route, contours_lignes = contours
 
-    # 2. Équations et tracé des courbes intérieure (vert) / extérieure (cyan)
+    # 2. Équations et tracé des courbes intérieure / extérieure
     courbes_lignes = equations_bords_lignes(contours_lignes, frame.shape, degre=DEGRE_COURBE_LIGNES)
-    frame_annotee = annoter_courbes_lignes(frame_annotee, courbes_lignes)
+    frame_annotee = annoter_courbes_lignes(
+        frame_annotee,
+        courbes_lignes,
+        couleur_int=COULEUR_COURBE_INT,
+        couleur_ext=COULEUR_COURBE_EXT,
+        epaisseur=EPAISSEUR_COURBES,
+        afficher_equations=AFFICHER_EQUATIONS,
+    )
 
     return frame_annotee
 
