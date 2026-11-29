@@ -43,7 +43,21 @@ Ce TP est réalisé dans le cadre du cours d'Intelligence Artificielle Embarqué
 
 Dans un premier temps, nous avons mis en œuvre l'extraction de contours d'objets à partir des caractéristiques colorimétriques HSV (\emph{Hue, Saturation, Value}) d'une image, afin de détecter une balle de tennis dans des conditions variées d'éclairage, de taille apparente et d'arrière-plan. Afin de démontrer objectivement la qualité de cette segmentation, nous avons également conçu un protocole d'évaluation quantitative des erreurs de détection de zones dans l'image.
 
-Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome. L'ensemble du code source ainsi qu'une présentation du contenu du dépôt sont disponibles dans le fichier \texttt{README} sur GitHub : \url{https://github.com/benoitdekeyn/TABDK_IA_embarquee}.
+Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome.
+
+\paragraph*{Dépôt GitHub et démarche de développement}
+L'ensemble du code source ainsi qu'une présentation du contenu du dépôt sont disponibles dans le fichier \texttt{README} :
+
+\smallskip
+\noindent\href{https://github.com/benoitdekeyn/TABDK_IA_embarquee}{\textcolor{blue!75!black}{\texttt{\footnotesize https://github.com/benoitdekeyn/TABDK\_IA\_embarquee}}}
+\smallskip
+
+\noindent Par souci de transparence sur l'usage d'outils d'IA générative :
+\begin{itemize}
+    \item \emph{Lecture vidéo/caméra et évaluation} : modules utilitaires codés intégralement par l'IA à partir de nos choix fonctionnels.
+    \item \emph{Segmentation HSV} : cœur des fonctions codé par nous-mêmes avec recours aux tutoriels OpenCV.
+    \item \emph{Calcul de consigne} : méthodes entièrement conçues par nous-mêmes, puis fonctions prototypées et générées avec l'IA pour itérer rapidement et tester nos idées.
+\end{itemize}
 
 % ============================================================================
 \section{Méthodologie de segmentation HSV}
@@ -225,15 +239,6 @@ Nous recherchons la visée proche dans la partie inférieure de l'image (jusqu'�
 
 Parmi les hauteurs valides, nous retenons en priorité la \emph{plus basse} dont les deux bords sont classés comme tronçons droits. Si aucun tronçon n'est parfaitement droit dans cette zone, nous nous replions sur la hauteur valide aux tangentes les plus verticales (en privilégiant les bords orientés dans le sens de la route) afin de ne pas annuler inutilement le recentrage. Si moins de deux bords sont visibles, nous désactivons la visée proche pour ne pas gêner la prise de virage.
 
-\vspace{4pt}
-\subsubsection{Détermination du point lointain (anticipation)}\label{sec:loin}\mbox{}\newline
-Nous recherchons la visée lointaine selon trois niveaux de priorité décroissants, en vérifiant systématiquement que la trajectoire directe entre le robot et le point visé ne coupe aucun bord jaune :
-\begin{enumerate}
-    \item \emph{Deux bords tout en haut de l'image} : si les deux bordures jaunes sont déjà visibles dans la bande supérieure de l'image et respectent la largeur maximale, nous retenons immédiatement leur milieu, même si l'un des bords commence à tourner.
-    \item \emph{Deux bords au-dessus du point proche} : à défaut, nous imposons une séparation verticale minimale correspondant à $30\,\%$ de la hauteur restante au-dessus du point proche (ou le tiers supérieur de l'image en l'absence de point proche). Nous choisissons en priorité le tronçon droit le plus haut ; si les bords y sont courbés, nous nous replions sur la ligne horizontale la plus étroite, qui correspond naturellement au passage le plus resserré avant un carrefour.
-    \item \emph{Porte de sortie sur le cadre de l'image} (Fig.~\ref{fig:consigne_cas}b) : dans les virages serrés où l'une des deux bordures disparaît en hauteur, nous cherchons l'ouverture libre de la route le long des trois bords supérieurs et latéraux du cadre (bord gauche de bas en haut, bord haut de gauche à droite, bord droit de haut en bas). Pour que les marquages au sol ne découpent pas ces ouvertures, nous remplissons d'abord l'intérieur du contour de la route afin d'obtenir des segments continus entre bordures jaunes. Nous testons les ouvertures par taille décroissante : si le segment reliant les deux extrémités d'une ouverture traverse un îlot jaune qui dépasse, nous ramenons l'extrémité la plus proche sur le coin de cet îlot qui resserre le plus le passage, rendant la porte tangente à la bordure jaune de l'îlot. Nous ne retenons une porte que si sa longueur reste inférieure au plafond autorisé ($78\,\%$ de la largeur d'image, car sur certaines images un carrefour ressemble à un grand virage mais l'ouverture y est alors excessivement large, ce qui nous permet de filtrer ce cas), si son milieu est strictement au-dessus du point proche et si le trajet depuis le robot est libre.
-\end{enumerate}
-
 \begin{figure*}[t]
 \centering
 \subfloat[Carrefour : visées proche (orange) et lointaine (rouge).]{\includegraphics[width=0.322\textwidth]{figures/consigne_carrefour.jpg}\label{fig:consigne_carrefour}}%
@@ -244,6 +249,15 @@ Nous recherchons la visée lointaine selon trois niveaux de priorité décroissa
 \caption{Rendu visuel de la consigne de navigation (flèche verte) dans trois situations clés : (a)~fusion des deux visées en carrefour malgré les passages piétons et la flèche au sol ; (b)~anticipation par porte de sortie lorsque le bord intérieur disparaît ; (c)~correction par répulsion à l'approche d'un bord jaune.}
 \label{fig:consigne_cas}
 \end{figure*}
+
+\vspace{4pt}
+\subsubsection{Détermination du point lointain (anticipation)}\label{sec:loin}\mbox{}\newline
+Nous recherchons la visée lointaine selon trois niveaux de priorité décroissants, en vérifiant systématiquement que la trajectoire directe entre le robot et le point visé ne coupe aucun bord jaune :
+\begin{enumerate}
+    \item \emph{Deux bords tout en haut de l'image} : si les deux bordures jaunes sont déjà visibles dans la bande supérieure de l'image et respectent la largeur maximale, nous retenons immédiatement leur milieu, même si l'un des bords commence à tourner.
+    \item \emph{Deux bords au-dessus du point proche} : à défaut, nous imposons une séparation verticale minimale correspondant à $30\,\%$ de la hauteur restante au-dessus du point proche (ou le tiers supérieur de l'image en l'absence de point proche). Nous choisissons en priorité le tronçon droit le plus haut ; si les bords y sont courbés, nous nous replions sur la ligne horizontale la plus étroite, qui correspond naturellement au passage le plus resserré avant un carrefour.
+    \item \emph{Porte de sortie sur le cadre de l'image} (Fig.~\ref{fig:consigne_cas}b) : dans les virages serrés où l'une des deux bordures disparaît en hauteur, nous cherchons l'ouverture libre de la route le long des trois bords supérieurs et latéraux du cadre (bord gauche de bas en haut, bord haut de gauche à droite, bord droit de haut en bas). Pour que les marquages au sol ne découpent pas ces ouvertures, nous remplissons d'abord l'intérieur du contour de la route afin d'obtenir des segments continus entre bordures jaunes. Nous testons les ouvertures par taille décroissante : si le segment reliant les deux extrémités d'une ouverture traverse un îlot jaune qui dépasse, nous ramenons l'extrémité la plus proche sur le coin de cet îlot qui resserre le plus le passage, rendant la porte tangente à la bordure jaune de l'îlot. Nous ne retenons une porte que si sa longueur reste inférieure au plafond autorisé ($78\,\%$ de la largeur d'image, car sur certaines images un carrefour ressemble à un grand virage mais l'ouverture y est alors excessivement large, ce qui nous permet de filtrer ce cas), si son milieu est strictement au-dessus du point proche et si le trajet depuis le robot est libre.
+\end{enumerate}
 
 \vspace{4pt}
 \subsubsection{Fusion des deux visées}\label{sec:fusion}\mbox{}\newline
