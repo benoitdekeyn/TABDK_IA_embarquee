@@ -18,6 +18,20 @@ Ce dépôt regroupe le code Python, les vidéos de test, les journaux d'évaluat
 
 ---
 
+## Démarrage rapide : fichiers Python exécutables
+
+Trois scripts peuvent être lancés directement **depuis la racine du dépôt** :
+
+| Fichier à exécuter | Ce qu'il lance | Commande |
+| :--- | :--- | :--- |
+| [`detecter_balle_tennis.py`](TP1/scripts_python/detecter_balle_tennis.py) | Détection HSV, centrage et évaluation YOLOE sur la balle de tennis | `python TP1/scripts_python/detecter_balle_tennis.py` |
+| [`detecter_route_et_lignes.py`](TP1/scripts_python/detecter_route_et_lignes.py) | Détection HSV de la route et des lignes jaunes en mini-ville uniquement | `python TP1/scripts_python/detecter_route_et_lignes.py` |
+| [`detection_puis_consigne.py`](TP1/scripts_python/detection_puis_consigne.py) | **Pipeline complet mini-ville** : détection + calcul de la consigne de navigation | `python TP1/scripts_python/detection_puis_consigne.py` |
+
+> Tous les autres fichiers de `TP1/scripts_python/` sont des modules importés par ces trois scripts. Les prérequis, raccourcis clavier/souris, réglages caméra Android et tableaux de paramètres sont détaillés plus bas.
+
+---
+
 ## Arborescence du dépôt
 
 ```text
