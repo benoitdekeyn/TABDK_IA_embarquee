@@ -65,9 +65,9 @@ ACTIVER_EVALUATION = False
 ANNOTER_POURCENTAGES = True
 
 
-def detecter_route_lignes(frame, frame_size):
+def detecter_route_lignes(frame, frame_size, annoter=True):
     """
-    Détecte les lignes jaunes et la route, annote leurs contours (et l'évaluation si activée),
+    Détecte les lignes jaunes et la route, annote leurs contours si `annoter=True` (et l'évaluation si activée),
     puis retourne `(frame_annotee, [masque_route, masque_lignes], (contours_route, contours_lignes))`.
     """
     frame_annotee = frame.copy()
@@ -92,34 +92,35 @@ def detecter_route_lignes(frame, frame_size):
         aire_min_trous=AIRE_MIN_TROUS_ROUTE,
     )
 
-    # 3. Surlignage des masques et tracé des contours
-    masque_global = masque_route | masque_lignes
-    frame_annotee = surligner_masque(
+    # 3. Surlignage des masques et tracé des contours (uniquement si `annoter=True`)
+    if annoter:
+        masque_global = masque_route | masque_lignes
+        frame_annotee = surligner_masque(
             frame_annotee,
             masque_global,
             COULEUR_MASQUE_GLOBAL,
             alpha=ALPHA_MASQUE_GLOBAL,
             inverser=True,
         )
-    frame_annotee = surligner_masque(
-        frame_annotee,
-        masque_route,
-        COULEUR_MASQUE_ROUTE,
-        alpha=ALPHA_MASQUE_ROUTE,
-        inverser=False,
-    )
-    frame_annotee = tracer_contours(
-        frame_annotee,
-        contours_lignes,
-        COULEUR_CONTOURS_LIGNES,
-        EPAISSEUR_CONTOURS_LIGNES,
-    )
-    frame_annotee = tracer_contours(
-        frame_annotee,
-        contours_route,
-        COULEUR_CONTOURS_ROUTE,
-        EPAISSEUR_CONTOURS_ROUTE,
-    )
+        frame_annotee = surligner_masque(
+            frame_annotee,
+            masque_route,
+            COULEUR_MASQUE_ROUTE,
+            alpha=ALPHA_MASQUE_ROUTE,
+            inverser=False,
+        )
+        frame_annotee = tracer_contours(
+            frame_annotee,
+            contours_lignes,
+            COULEUR_CONTOURS_LIGNES,
+            EPAISSEUR_CONTOURS_LIGNES,
+        )
+        frame_annotee = tracer_contours(
+            frame_annotee,
+            contours_route,
+            COULEUR_CONTOURS_ROUTE,
+            EPAISSEUR_CONTOURS_ROUTE,
+        )
 
     # 4. Évaluation de la détection + annotations (si activée)
     if ACTIVER_EVALUATION:

@@ -123,7 +123,7 @@ def _seek_video(player: _VideoPlayer, direction: int) -> bool:
 
 
 def _handle_key(player: _VideoPlayer, key: int) -> bool:
-    if key == ord("q"):
+    if key in (ord("q"), 27):
         player.stopped = True
         return False
     if key == ord(" "):

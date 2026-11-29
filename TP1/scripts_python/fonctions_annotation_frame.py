@@ -170,8 +170,8 @@ def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segme
     h, w = sortie.shape[:2]
     cible_px = _repere_vers_pixel(visee["cible"], h, w)
     bords = [
-        (_repere_vers_pixel(visee[cle_bord], h, w), visee[cle_dist])
-        for cle_bord, cle_dist in (("bord_gauche", "distance_gauche"), ("bord_droit", "distance_droite"))
+        (_repere_vers_pixel(visee[cle_bord], h, w), visee["demi_voie_px"])
+        for cle_bord in ("bord_gauche", "bord_droit")
         if visee[cle_bord] is not None
     ]
 
@@ -231,18 +231,13 @@ def annoter_vecteur_direction(
     afficher_segment=True,
     afficher_distances=True,
     afficher_consigne=True,
+    afficher_details=True,
 ):
     """
     Dessine sur une copie de `frame` la consigne calculée par `calculer_vecteur_direction` :
-    - pour chaque visée (lointaine en rouge, proche en orange) : le point visé et,
-      (si `afficher_segment`) les pointillés bord(s) <-> point visé,
-      (si `afficher_distances`) les distances point visé <-> bords ;
-    - (si `afficher_consigne`) :
-      * les 2 vecteurs composants en pointillés depuis le robot (rouge = angle loin,
-        orange = correction proche) + un arc orange reliant le vecteur rouge au vecteur
-        vert pour montrer visuellement que vert = rouge + orange ;
-      * la flèche de consigne finale en vert (`angle_deg`), de longueur fixe ;
-    - un cartouche détaillant la somme `Consigne = Loin + Proche`.
+    - si `afficher_details=False` : affiche uniquement la flèche verte de consigne pure (et son angle).
+    - si `afficher_details=True` : affiche en plus les tangentes d'essai, visées proche/loin,
+      segments, distances, arcs de décomposition, alertes de répulsion et légende complète.
     """
     sortie = frame.copy()
     h, w = sortie.shape[:2]
@@ -250,23 +245,23 @@ def annoter_vecteur_direction(
     if consigne is None:
         lignes = [("Consigne : indisponible" if afficher_consigne else "Visees : indisponibles", (255, 255, 255))]
     else:
-        # 0. Fines lignes (épaisseur 1) pour chaque tangente d'essai :
-        #    vert pâle = tronçon droit stable (`est_droit`), blanc pâle = arrondi / évasement
+        # 0. Fines lignes (épaisseur 1) pour chaque tangente d'essai
         tangentes_essai = consigne.get("tangentes_essai", [])
-        if afficher_segment and tangentes_essai:
+        if afficher_details and afficher_segment and tangentes_essai:
             calque_tang = sortie.copy()
             for p1, p2, est_droit in tangentes_essai:
                 col_t = (100, 255, 100) if est_droit else (220, 220, 220)
                 cv.line(calque_tang, p1, p2, col_t, 1, cv.LINE_AA)
             sortie = cv.addWeighted(calque_tang, 0.55, sortie, 0.45, 0)
 
-        # 1. Les deux visées (la proche est dessinée en dernier pour rester visible en bas).
-        for visee, couleur_point in ((consigne["loin"], couleur_loin), (consigne["proche"], couleur_proche)):
-            if visee is not None:
-                sortie = _dessiner_visee(
-                    sortie, visee, couleur_point, couleur_segment, opacite_segment,
-                    afficher_segment, afficher_distances,
-                )
+        # 1. Les deux visées (uniquement si `afficher_details=True`)
+        if afficher_details:
+            for visee, couleur_point in ((consigne["loin"], couleur_loin), (consigne["proche"], couleur_proche)):
+                if visee is not None:
+                    sortie = _dessiner_visee(
+                        sortie, visee, couleur_point, couleur_segment, opacite_segment,
+                        afficher_segment, afficher_distances,
+                    )
 
         loin, proche = consigne["loin"], consigne["proche"]
         angle_final = consigne["angle_deg"]
@@ -274,104 +269,105 @@ def annoter_vecteur_direction(
         repulsion_deg = consigne.get("repulsion_deg", 0.0)
         angle_proche = angle_final - angle_loin - repulsion_deg
 
-        # 2. Ligne de référence verticale (axe du robot, perpendiculaire au bas),
-        #    droites pointillées vers le point rouge (loin) et le point orange (proche),
-        #    arc orange (verticale -> point orange), arc de correction (rouge -> vert),
-        #    puis flèche verte finale.
+        # 2. Flèche verte finale (+ repères / arcs / alertes si `afficher_details=True`)
         if afficher_consigne:
             robot_px = (w // 2, h - 1)
             longueur = longueur_fleche * h
 
-            # Ligne de référence verticale (0 deg, perpendiculaire au bord bas)
-            haut_ref = (robot_px[0], max(0, int(round(robot_px[1] - longueur * 1.15))))
-            _tracer_pointilles(sortie, robot_px, haut_ref, (200, 200, 200), 2, longueur_tiret=8, longueur_espace=8)
+            if afficher_details:
+                # Ligne de référence verticale (0 deg, perpendiculaire au bord bas)
+                haut_ref = (robot_px[0], max(0, int(round(robot_px[1] - longueur * 1.15))))
+                _tracer_pointilles(sortie, robot_px, haut_ref, (200, 200, 200), 2, longueur_tiret=8, longueur_espace=8)
 
-            # Droite pointillée rouge : robot -> point rouge (visée lointaine)
-            if loin is not None:
-                cible_loin_px = _repere_vers_pixel(loin["cible"], h, w)
-                _tracer_pointilles(sortie, robot_px, cible_loin_px, couleur_loin, 2)
+                # Droite pointillée rouge : robot -> point rouge (visée lointaine)
+                if loin is not None:
+                    cible_loin_px = _repere_vers_pixel(loin["cible"], h, w)
+                    _tracer_pointilles(sortie, robot_px, cible_loin_px, couleur_loin, 2)
 
-            # Droite pointillée orange : robot -> point orange (visée proche)
-            # + petit arc entre la verticale (0 deg) et cette droite
-            if proche is not None:
-                cible_proche_px = _repere_vers_pixel(proche["cible"], h, w)
-                _tracer_pointilles(sortie, robot_px, cible_proche_px, couleur_proche, 2)
+                # Droite pointillée orange : robot -> point orange (visée proche) + arc
+                if proche is not None:
+                    cible_proche_px = _repere_vers_pixel(proche["cible"], h, w)
+                    _tracer_pointilles(sortie, robot_px, cible_proche_px, couleur_proche, 2)
 
-                angle_geom_proche = proche["angle_deg"]
-                if abs(angle_geom_proche) >= 0.5:
-                    rayon_ref = int(round(longueur * 0.30))
-                    a_vert = -90.0
-                    a_p = -90.0 - angle_geom_proche
+                    angle_geom_proche = proche["angle_deg"]
+                    if abs(angle_geom_proche) >= 0.5:
+                        rayon_ref = int(round(longueur * 0.30))
+                        a_vert = -90.0
+                        a_p = -90.0 - angle_geom_proche
+                        cv.ellipse(
+                            sortie,
+                            robot_px,
+                            (rayon_ref, rayon_ref),
+                            0.0,
+                            min(a_vert, a_p),
+                            max(a_vert, a_p),
+                            couleur_proche,
+                            2,
+                            cv.LINE_AA,
+                        )
+
+                # Arc orange entre la droite rouge et la flèche verte
+                if loin is not None and proche is not None and abs(angle_proche) >= 0.5:
+                    rayon_arc = int(round(longueur * 0.60))
+                    a1 = -90.0 - angle_loin
+                    a2 = -90.0 - angle_final
                     cv.ellipse(
                         sortie,
                         robot_px,
-                        (rayon_ref, rayon_ref),
+                        (rayon_arc, rayon_arc),
                         0.0,
-                        min(a_vert, a_p),
-                        max(a_vert, a_p),
+                        min(a1, a2),
+                        max(a1, a2),
                         couleur_proche,
-                        2,
+                        3,
                         cv.LINE_AA,
                     )
 
-            # Arc orange (proportionnel au décalage proche) entre la droite rouge et la flèche verte
-            if loin is not None and proche is not None and abs(angle_proche) >= 0.5:
-                rayon_arc = int(round(longueur * 0.60))
-                a1 = -90.0 - angle_loin
-                a2 = -90.0 - angle_final
-                cv.ellipse(
-                    sortie,
-                    robot_px,
-                    (rayon_arc, rayon_arc),
-                    0.0,
-                    min(a1, a2),
-                    max(a1, a2),
-                    couleur_proche,
-                    3,
-                    cv.LINE_AA,
-                )
+                # Alerte visuelle de répulsion / coupure de ligne jaune si active
+                info_rep = consigne.get("info_repulsion")
+                if info_rep is not None and abs(repulsion_deg) >= 0.5:
+                    p_fl = info_rep["point_fleche"]
+                    p_lg = info_rep["point_ligne"]
+                    col_alerte = (0, 0, 255) if info_rep["coupure"] else (0, 215, 255)
+                    if p_fl != p_lg:
+                        cv.line(sortie, p_fl, p_lg, col_alerte, 3, cv.LINE_AA)
+                    cv.circle(sortie, p_lg, 14, col_alerte, 3, cv.LINE_AA)
+                    cv.circle(sortie, p_lg, 6, (255, 255, 255), -1, cv.LINE_AA)
+                    if info_rep["coupure"]:
+                        cv.line(sortie, (p_lg[0] - 10, p_lg[1] - 10), (p_lg[0] + 10, p_lg[1] + 10), col_alerte, 3, cv.LINE_AA)
+                        cv.line(sortie, (p_lg[0] - 10, p_lg[1] + 10), (p_lg[0] + 10, p_lg[1] - 10), col_alerte, 3, cv.LINE_AA)
 
-            # Alerte visuelle de répulsion / coupure de ligne jaune si active
-            info_rep = consigne.get("info_repulsion")
-            if info_rep is not None and abs(repulsion_deg) >= 0.5:
-                p_fl = info_rep["point_fleche"]
-                p_lg = info_rep["point_ligne"]
-                col_alerte = (0, 0, 255) if info_rep["coupure"] else (0, 215, 255)
-                if p_fl != p_lg:
-                    cv.line(sortie, p_fl, p_lg, col_alerte, 3, cv.LINE_AA)
-                cv.circle(sortie, p_lg, 14, col_alerte, 3, cv.LINE_AA)
-                cv.circle(sortie, p_lg, 6, (255, 255, 255), -1, cv.LINE_AA)
-                if info_rep["coupure"]:
-                    cv.line(sortie, (p_lg[0] - 10, p_lg[1] - 10), (p_lg[0] + 10, p_lg[1] + 10), col_alerte, 3, cv.LINE_AA)
-                    cv.line(sortie, (p_lg[0] - 10, p_lg[1] + 10), (p_lg[0] + 10, p_lg[1] - 10), col_alerte, 3, cv.LINE_AA)
-
-            # Flèche verte finale : somme des deux contributions
+            # Flèche verte finale (toujours affichée si `afficher_consigne=True`)
             bout_px = _point_bout_vecteur(robot_px, angle_final, longueur)
             cv.arrowedLine(sortie, robot_px, bout_px, couleur, epaisseur, cv.LINE_AA, tipLength=0.15)
 
-        # 3. Cartouche dans le coin supérieur gauche : modes en cours (consigne, loin, proche)
+        # 3. Cartouche dans le coin supérieur gauche
         lignes = []
         if afficher_consigne:
-            if abs(repulsion_deg) >= 0.5:
-                motif = "Repulsion COUPURE" if consigne.get("coupure_ligne") else "Repulsion PROXIMITE"
-                mode_consigne = f"{motif} ({repulsion_deg:+.1f} deg)"
-            elif loin is not None and proche is not None:
-                mode_consigne = "Loin + Proche"
-            elif loin is not None:
-                mode_consigne = "Loin seul"
+            if afficher_details:
+                if abs(repulsion_deg) >= 0.5:
+                    motif = "Repulsion COUPURE" if consigne.get("coupure_ligne") else "Repulsion PROXIMITE"
+                    mode_consigne = f"{motif} ({repulsion_deg:+.1f} deg)"
+                elif loin is not None and proche is not None:
+                    mode_consigne = "Loin + Proche"
+                elif loin is not None:
+                    mode_consigne = "Loin seul"
+                else:
+                    mode_consigne = "Proche seul"
+                lignes.append((f"Consigne : {angle_final:+.1f} deg [{mode_consigne}]", couleur))
             else:
-                mode_consigne = "Proche seul"
-            lignes.append((f"Consigne : {angle_final:+.1f} deg [{mode_consigne}]", couleur))
+                lignes.append((f"Consigne : {angle_final:+.1f} deg", couleur))
 
-        lignes.append((
-            f"Loin   : {loin['mode']}" if loin is not None else "Loin   : indisponible",
-            couleur_loin if loin is not None else (200, 200, 200),
-        ))
-        lignes.append((
-            f"Proche : {proche['mode']}" if proche is not None else "Proche : indisponible",
-            couleur_proche if proche is not None else (200, 200, 200),
-        ))
-        lignes.append(("Vert: droit | Blanc: courbe | Cyan: retenue | Bleu: porte", (220, 220, 220)))
+        if afficher_details:
+            lignes.append((
+                f"Loin   : {loin['mode']}" if loin is not None else "Loin   : indisponible",
+                couleur_loin if loin is not None else (200, 200, 200),
+            ))
+            lignes.append((
+                f"Proche : {proche['mode']}" if proche is not None else "Proche : indisponible",
+                couleur_proche if proche is not None else (200, 200, 200),
+            ))
+            lignes.append(("Vert: droit | Blanc: courbe | Cyan: retenue | Bleu: porte", (220, 220, 220)))
 
     # 4. Cartouche de texte en haut à gauche (fond sombre semi-transparent pour la lisibilité).
     police, echelle, ep = cv.FONT_HERSHEY_SIMPLEX, 0.55, 2

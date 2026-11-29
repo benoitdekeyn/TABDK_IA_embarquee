@@ -74,7 +74,7 @@ def update_window(frame) -> bool:
     if _camera is None:
         return False
     cv.imshow(WINDOW_NAME, frame)
-    return (cv.waitKey(1) & 0xFF) != ord("q")
+    return (cv.waitKey(1) & 0xFF) not in (ord("q"), 27)
 
 
 def fermer_camera():

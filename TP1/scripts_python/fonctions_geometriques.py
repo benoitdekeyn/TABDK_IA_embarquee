@@ -165,28 +165,18 @@ def _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w)
         "cible": (x_visee, float(y_cible)),
         "bord_gauche": (x_visee, float(y_gauche)),
         "bord_droit": (x_visee, float(y_droite)),
-        "distance_gauche": float(demi_voie),
-        "distance_droite": float(demi_voie),
         "demi_voie_px": float(demi_voie),
         "bandes_mesurees": [info_g, info_d],
     }
 
 
-def _calculer_repulsion(
-    masque_lignes,
-    masque_route,
-    robot_px,
-    angle_deg,
-    longueur_px,
-    marge_repulsion_px,
-    gain_repulsion_deg,
-):
+def _evaluer_trajet_repulsion(masque_lignes, robot_px, angle_deg, longueur_px, marge_bas_px):
     """
-    Vérifie la projection du trajet `robot -> bout` vis-à-vis des lignes jaunes :
-    - Coupure directe (`masque_lignes > 0`) : forte répulsion (`gain_repulsion_deg`) vers le centre.
-    - Proximité : marge latérale proportionnelle à la hauteur `y` (`marge_bas * (0.4 + 0.6 * y_rel)`).
-
-    Retourne `(repulsion_deg, coupure_detectee, info_repulsion)`.
+    Évalue le rayon `robot -> bout` selon `angle_deg` sur `longueur_px` :
+    - retourne `("coupure", 1.0, 0.0, info)` si un pixel touche `masque_lignes` ;
+    - retourne `("proximite", ratio, sens, info)` si un point passe dans la marge latérale
+      `marge_bas_px * (0.4 + 0.6 * y_rel)` ;
+    - retourne `(None, 0.0, 0.0, None)` si le trajet est entièrement hors de la marge.
     """
     h, w = masque_lignes.shape[:2]
     theta = np.radians(angle_deg)
@@ -196,45 +186,35 @@ def _calculer_repulsion(
     xs = np.linspace(robot_px[0], bout_x, 30)[3:]
     ys = np.linspace(robot_px[1], bout_y, 30)[3:]
 
-    meilleure_repulsion = 0.0
-    coupure = False
-    info_repulsion = None
+    meilleur_ratio = 0.0
+    meilleur_sens = 0.0
+    info_prox = None
 
     for x_f, y_f in zip(xs, ys):
         px_x = int(np.clip(round(x_f), 0, w - 1))
         px_y = int(np.clip(round(y_f), 0, h - 1))
         ligne = masque_lignes[px_y]
 
-        # Cas 1 (prioritaire / grave) : coupure directe d'une ligne jaune
         if ligne[px_x] > 0:
-            x_route = _centre_route_sur_ligne(masque_route, px_y, w)
-            sens = 1.0 if x_route < px_x else -1.0
-            rep = sens * gain_repulsion_deg
-            if not coupure or abs(rep) > abs(meilleure_repulsion):
-                meilleure_repulsion = rep
-                coupure = True
-                info_repulsion = {
-                    "point_fleche": (px_x, px_y),
-                    "point_ligne": (px_x, px_y),
-                    "coupure": True,
-                }
-            continue
+            return (
+                "coupure",
+                1.0,
+                0.0,
+                {"point_fleche": (px_x, px_y), "point_ligne": (px_x, px_y), "coupure": True},
+            )
 
-        if coupure:
-            continue
-
-        # Cas 2 : proximité à une ligne jaune, marge proportionnelle à la hauteur (perspective)
         y_rel = px_y / max(1, h - 1)
-        marge = marge_repulsion_px * (0.4 + 0.6 * y_rel)
+        marge = marge_bas_px * (0.4 + 0.6 * y_rel)
 
         bg = _bord_gauche(ligne, px_x)
         if bg is not None:
             dist_g = px_x - bg
             if dist_g < marge:
-                rep = -((1.0 - dist_g / marge) * gain_repulsion_deg * 0.7)
-                if abs(rep) > abs(meilleure_repulsion):
-                    meilleure_repulsion = rep
-                    info_repulsion = {
+                ratio = 1.0 - dist_g / marge
+                if ratio > meilleur_ratio:
+                    meilleur_ratio = ratio
+                    meilleur_sens = -1.0  # trop près à gauche -> repousser à droite
+                    info_prox = {
                         "point_fleche": (px_x, px_y),
                         "point_ligne": (bg, px_y),
                         "coupure": False,
@@ -244,16 +224,83 @@ def _calculer_repulsion(
         if bd is not None:
             dist_d = bd - px_x
             if dist_d < marge:
-                rep = +((1.0 - dist_d / marge) * gain_repulsion_deg * 0.7)
-                if abs(rep) > abs(meilleure_repulsion):
-                    meilleure_repulsion = rep
-                    info_repulsion = {
+                ratio = 1.0 - dist_d / marge
+                if ratio > meilleur_ratio:
+                    meilleur_ratio = ratio
+                    meilleur_sens = +1.0  # trop près à droite -> repousser à gauche
+                    info_prox = {
                         "point_fleche": (px_x, px_y),
                         "point_ligne": (bd, px_y),
                         "coupure": False,
                     }
 
-    return float(meilleure_repulsion), coupure, info_repulsion
+    if meilleur_ratio > 0.0:
+        return "proximite", meilleur_ratio, meilleur_sens, info_prox
+    return None, 0.0, 0.0, None
+
+
+def _calculer_repulsion(
+    masque_lignes,
+    masque_route,
+    robot_px,
+    angle_deg,
+    pctg_hauteur_detection_repulsion,
+    marge_bas_px,
+    gain_proximite_deg=20.0,
+    angle_max_deg=85.0,
+    pas_increment_deg=2.0,
+):
+    """
+    Vérifie la projection du trajet `robot -> bout` (sur `pctg_hauteur_detection_repulsion * h`) :
+    - En cas de **coupure** directe d'une ligne jaune : incrémente l'angle par pas de `pas_increment_deg`
+      jusqu'à sortir complètement de la marge de répulsion, en testant d'abord le côté qui contient
+      le plus de pixels de route sous la hauteur `pctg_hauteur_detection_repulsion`, puis l'autre côté.
+    - En cas de **proximité** simple : correction proportionnelle à la proximité.
+
+    Retourne `(repulsion_deg, coupure_detectee, info_repulsion)`.
+    """
+    h, w = masque_lignes.shape[:2]
+    longueur_px = pctg_hauteur_detection_repulsion * h
+
+    danger, ratio_prox, sens_prox, info_init = _evaluer_trajet_repulsion(
+        masque_lignes, robot_px, angle_deg, longueur_px, marge_bas_px
+    )
+    if danger is None:
+        return 0.0, False, None
+
+    if danger == "proximite":
+        return float(sens_prox * ratio_prox * gain_proximite_deg), False, info_init
+
+    # Cas "coupure" : déterminer quel côté contient le plus de route sous `pctg_hauteur_detection_repulsion`
+    if masque_route is not None:
+        y_min_zone = max(0, int(round((1.0 - pctg_hauteur_detection_repulsion) * h)))
+        zone = masque_route[y_min_zone:, :] > 0
+        route_g = int(np.count_nonzero(zone[:, : w // 2]))
+        route_d = int(np.count_nonzero(zone[:, w // 2 :]))
+        ordre_sens = (+1.0, -1.0) if route_g >= route_d else (-1.0, +1.0)
+    else:
+        ordre_sens = (+1.0, -1.0)
+
+    # Incrémenter l'angle vers le côté prioritaire puis l'autre jusqu'à sortir de la marge
+    repli_sans_coupure = None
+    for sens in ordre_sens:
+        delta = pas_increment_deg
+        while True:
+            angle_test = angle_deg + sens * delta
+            if abs(angle_test) > angle_max_deg:
+                break
+            d_test, _, _, _ = _evaluer_trajet_repulsion(
+                masque_lignes, robot_px, angle_test, longueur_px, marge_bas_px
+            )
+            if d_test is None:
+                return float(angle_test - angle_deg), True, info_init
+            if d_test == "proximite" and repli_sans_coupure is None:
+                repli_sans_coupure = float(angle_test - angle_deg)
+            delta += pas_increment_deg
+
+    if repli_sans_coupure is not None:
+        return repli_sans_coupure, True, info_init
+    return float(ordre_sens[0] * angle_max_deg - angle_deg), True, info_init
 
 
 def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
@@ -406,8 +453,6 @@ def _visee_porte_sortie(
             "cible": (x_visee, float(y_cible)),
             "bord_gauche": (x_a, y_a),
             "bord_droit": (x_b, y_b),
-            "distance_gauche": demi_porte,
-            "distance_droite": demi_porte,
             "demi_voie_px": demi_porte,
             "bandes_mesurees": [],
         }
@@ -456,41 +501,46 @@ def _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg,
 def calculer_vecteur_direction(
     masque_lignes,
     masque_route=None,
-    hauteur_bas=0.95,
-    hauteur_haut=0.35,
-    marge_haut_loin=0.30,
-    pas_px=10,
-    demi_bande=25,
-    part_route_min=0.5,
-    gain_lateral_deg=20.0,
-    marge_repulsion_px=180.0,
-    gain_repulsion_deg=25.0,
-    longueur_repulsion=0.65,
+    pctg_hauteur_proche_min=0.35,
+    pctg_marge_haut_loin=0.30,
+    angle_max_recentrage=20.0,
+    pctg_hauteur_detection_repulsion=0.65,
+    coef_marge_repulsion=0.14,
+    pctg_largeur_route_max_haut=0.62,
+    pctg_largeur_max_visee_loin=0.78,
     angle_bord_droit_max=65.0,
     seuil_courbure_deg=6.0,
-    largeur_route_max_haut_px=800.0,
-    largeur_porte_max_px=1000.0,
     angle_max_deg=85.0,
 ):
     """
-    Calcule la consigne de direction 100 % sur la frame courante (aucune mémoire inter-frame) :
-    - Visée PROCHE (orange, dans `[hauteur_haut, hauteur_bas]`) :
+    Calcule la consigne de direction 100 % sur la frame courante (aucune mémoire inter-frame,
+    paramètres indépendants de la résolution en fractions de `w` / `h`) :
+    - Visée PROCHE (orange, dans `[pctg_hauteur_proche_min, 0.95]`) :
       ligne 2-bords `est_droit` la plus basse (repli sur les tangentes les plus verticales).
     - Visée LOINTAINE (rouge) par ordre de priorité (trajet libre sans couper de jaune) :
       1. `2 lignes (haut)` : 2 bords jaunes tout en haut de la frame (`px_y <= 20`) ;
-      2. `2 lignes (droit)` / `2 lignes (resserree)` : au moins `marge_haut_loin` (30 %)
+      2. `2 lignes (droit)` / `2 lignes (resserree)` : au moins `pctg_marge_haut_loin` (30 %)
          de la hauteur restante au-dessus du proche (ou `<= 30 %` si proche absent) ;
       3. `porte sortie` : plus grande ouverture de route sur le périmètre au-dessus du proche,
-         rabattue sur les coins d'îlots et plafonnée à `largeur_porte_max_px`.
-    - Répulsion de sécurité : corrige la consigne si la projection coupe ou frôle une ligne jaune.
+         rabattue sur les coins d'îlots et plafonnée à `PCTG_LARGEUR_MAX_VISEE_LOIN * w`.
+    - Répulsion de sécurité sur `pctg_hauteur_detection_repulsion * h` :
+      en cas de coupure, incrémente l'angle jusqu'à sortir de la marge `coef_marge_repulsion * w`
+      en testant d'abord le côté contenant le plus de route.
 
     Retourne `None` si aucune visée n'est possible, sinon le dict `consigne`.
     """
     h, w = masque_lignes.shape[:2]
     robot_px = (w // 2, h - 1)
 
-    px_y_bas = int(round(hauteur_bas * (h - 1)))
-    px_y_haut_proche = int(round(hauteur_haut * (h - 1)))
+    pas_px = max(4, h // 72)
+    demi_bande = max(8, int(round(0.035 * h)))
+    part_route_min = 0.5
+    marge_repulsion_px = coef_marge_repulsion * w
+    largeur_route_max_haut_px = pctg_largeur_route_max_haut * w
+    largeur_porte_max_px = pctg_largeur_max_visee_loin * w
+
+    px_y_bas = int(round(0.95 * (h - 1)))
+    px_y_haut_proche = int(round(pctg_hauteur_proche_min * (h - 1)))
     px_y_bord_haut = 5
 
     # 1. Lecture des bords de `px_y_bas` jusqu'au bord supérieur de la frame (`px_y_bord_haut`)
@@ -549,7 +599,11 @@ def calculer_vecteur_direction(
 
     #    Priorité 2 : 2 bords jaunes au-dessus du proche (droit le plus haut, sinon plus resserré)
     if loin is None:
-        y_max_loin = proche["hauteur_visee"] * (1.0 - marge_haut_loin) if proche is not None else marge_haut_loin
+        y_max_loin = (
+            proche["hauteur_visee"] * (1.0 - pctg_marge_haut_loin)
+            if proche is not None
+            else pctg_marge_haut_loin
+        )
         px_y_max_loin = int(round(y_max_loin * (h - 1)))
 
         repli_resserre = None
@@ -598,7 +652,7 @@ def calculer_vecteur_direction(
     if loin is not None:
         angle += loin["angle_deg"]
     if ecart_normalise is not None:
-        angle += gain_lateral_deg * ecart_normalise
+        angle += angle_max_recentrage * ecart_normalise
 
     # 5. Répulsion sur la projection de la consigne
     repulsion_deg, coupure, info_repulsion = _calculer_repulsion(
@@ -606,9 +660,9 @@ def calculer_vecteur_direction(
         masque_route,
         robot_px,
         angle,
-        longueur_repulsion * h,
+        pctg_hauteur_detection_repulsion,
         marge_repulsion_px,
-        gain_repulsion_deg,
+        angle_max_deg=angle_max_deg,
     )
     angle_final = float(np.clip(angle + repulsion_deg, -angle_max_deg, angle_max_deg))
 
