@@ -1,8 +1,11 @@
 """
-Module de détection et d'annotation de la route et des lignes jaunes (miniville).
+Module et script exécutable : détection HSV parallèle de la route et des lignes jaunes
+sur la maquette de mini-ville (avec exclusion des marquages blancs via `RETR_CCOMP`).
+Référence rapport : Section V (détection de la route et des lignes, Tableau II).
 
-Fonction exposée :
-- detecter_route_lignes(frame, frame_size) -> (frame_annotee, [masque_route, masque_lignes], (contours_route, contours_lignes))
+Fonction exposée (importée par `detection_puis_consigne.py`) :
+- detecter_route_lignes(frame, frame_size, annoter=True)
+  -> (frame_annotee, [masque_route, masque_lignes], (contours_route, contours_lignes))
 """
 
 import numpy as np
@@ -143,6 +146,7 @@ def detecter_route_lignes(frame, frame_size, annoter=True):
 # Partie exécution (video ou camera)
 
 def lancer_sur_video():
+    """Exécute la détection route + lignes sur la vidéo mini-ville configurée."""
     video.charger_video(VIDEO_PATH, FRAME_SIZE, FRAME_RATE, TIME_INTERVAL)
     try:
         while video.video_player_step():
@@ -155,6 +159,7 @@ def lancer_sur_video():
 
 
 def lancer_sur_camera():
+    """Exécute la détection route + lignes en direct sur le flux MJPEG de la caméra IP."""
     camera.charger_camera(
         CAMERA_IP,
         CAMERA_PORT,
@@ -176,6 +181,7 @@ def lancer_sur_camera():
 
 
 def main():
+    """Point d'entrée : sélectionne la source (`video` ou `camera`) selon `SOURCE`."""
     if SOURCE == "video":
         lancer_sur_video()
     elif SOURCE == "camera":

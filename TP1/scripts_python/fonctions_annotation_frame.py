@@ -1,10 +1,14 @@
 """
-Fonctions d'annotation sur une frame OpenCV à partir de données calculées en amont :
+Fonctions d'annotation sur une frame OpenCV à partir des données calculées en amont.
+Référence rapport : Section III-B (zones FP/FN), Section IV-A (vecteur de centrage)
+et Section VI-C (visées proche/loin, tangentes, porte de sortie, alertes de répulsion).
+
+Fonctions exposées :
 - tracer_contours(frame, contours, couleur, epaisseur)
 - tracer_vecteurs_centres(frame, contours, ...)
 - surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
-- dessiner_pourcentages(frame, pourcentages)
+- dessiner_pourcentages(frame, metriques)
 - annoter_vecteur_direction(frame, consigne, ...)
 """
 
@@ -210,7 +214,10 @@ def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segme
 
 
 def _point_bout_vecteur(origine_px, angle_deg, longueur_px):
-    """Calcule l'extrémité pixel d'un vecteur partant de `origine_px` selon `angle_deg` (> 0 = gauche)."""
+    """
+    Calcule l'extrémité pixel d'un vecteur partant de `origine_px` selon `angle_deg` (> 0 = gauche).
+    En pixels OpenCV (x vers la droite, y vers le bas) : dx = -L*sin(theta), dy = -L*cos(theta).
+    """
     theta = np.radians(angle_deg)
     return (
         int(round(origine_px[0] - longueur_px * np.sin(theta))),
@@ -292,6 +299,8 @@ def annoter_vecteur_direction(
                     angle_geom_proche = proche["angle_deg"]
                     if abs(angle_geom_proche) >= 0.5:
                         rayon_ref = int(round(longueur * 0.30))
+                        # Dans cv.ellipse, 0 deg pointe à droite et tourne en sens horaire :
+                        # -90 deg = verticale vers le haut, et -90 - angle_deg tourne à gauche si angle > 0.
                         a_vert = -90.0
                         a_p = -90.0 - angle_geom_proche
                         cv.ellipse(

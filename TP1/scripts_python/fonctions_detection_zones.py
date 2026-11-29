@@ -1,8 +1,10 @@
 """
-Détection multi-zones par filtrage HSV (sans annotation sur frame).
+Détection multi-zones par filtrage HSV et morphologie mathématique (sans annotation).
+Référence rapport : Section II-B (chaîne de segmentation) et Section V-A (gestion des trous).
 
-Fonction exposée :
-- detecter_zones(n, filtre_hsv, frame, frame_size) -> (masques, contours)
+Fonctions exposées :
+- detecter_zones(n, filtre_hsv, frame, ...) -> (masque, contours)
+- contour_vers_centre(contour) -> (cX, cY) ou (None, None)
 """
 
 import cv2 as cv
@@ -21,13 +23,15 @@ def detecter_zones(
     aire_min_trous=0,
 ):
     """
-    Reprend les étapes du notebook TP1 (blur -> BGR2HSV -> inRange -> MORPH_OPEN -> findContours).
+    Segmente les `n` plus grandes zones correspondant à `filtre_hsv` (Rapport, Section II-B) :
+    flou de lissage -> conversion BGR vers HSV -> seuillage `inRange` -> ouverture `MORPH_OPEN`
+    -> extraction et tri des contours par aire décroissante.
 
-    - `exclure_trous=False` (défaut, identique au notebook) : utilise `RETR_EXTERNAL`
-      et retourne `(masques, contours)` de longueur exacte `n` (complétés avec `None`).
-    - `exclure_trous=True` : utilise `RETR_CCOMP` pour exclure les trous internes d'aire
-      >= `aire_min_trous` (en pixels²) des masques et inclure leurs contours dans `contours`.
-      Les trous plus petits que `aire_min_trous` sont ignorés et rebouchés dans le masque.
+    - `exclure_trous=False` : mode `RETR_EXTERNAL` (contours externes uniquement).
+    - `exclure_trous=True`  : mode `RETR_CCOMP` (Rapport, Section V-A) pour découper les trous
+      internes d'aire >= `aire_min_trous` (ex. marquages blancs sur la route) et reboucher les autres.
+
+    Retourne `(masque, contours)` où `contours` est complété par `None` jusqu'à longueur `n`.
     """
     lower, upper = filtre_hsv
     definir_parametres_detection(filtre_hsv, blur_size, morph_size)
@@ -122,7 +126,10 @@ def detecter_zones(
 
 
 def contour_vers_centre(contour):
-    """Retourne les coordonnées `(cX, cY)` du centre de gravité d'un contour, ou `(None, None)`."""
+    """
+    Calcule le barycentre `(cX, cY)` d'un contour via ses moments géométriques (Rapport, Section IV-A).
+    Formule : cX = m10 / m00, cY = m01 / m00 (m00 = aire du contour). Retourne `(None, None)` si m00 == 0.
+    """
     moments = cv.moments(contour)
     if moments["m00"] != 0:
         return int(moments["m10"] / moments["m00"]), int(moments["m01"] / moments["m00"])

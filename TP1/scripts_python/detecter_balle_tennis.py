@@ -1,9 +1,12 @@
 """
-Script de détection et d'évaluation d'une balle de tennis sur vidéo locale
-ou flux caméra IP en direct, utilisant :
+Script exécutable : détection HSV, centrage (vecteur centre -> barycentre) et évaluation
+quantitative YOLOE d'une balle de tennis sur vidéo locale ou flux caméra IP.
+Référence rapport : Section III (évaluation YOLOE) et Section IV (balle de tennis, Tableau I).
+
+Modules utilisés :
 - fonctions_detection_zones (detecter_zones)
-- evaluation_detection (evaluer_detection_masques)
-- fonctions_annotation_frame (dessiner_zones_fausses, dessiner_pourcentages, tracer_contours)
+- fonctions_evaluation_detection (evaluer_detection_masque)
+- fonctions_annotation_frame (tracer_contours, tracer_vecteurs_centres, dessiner_zones_fausses, dessiner_pourcentages)
 - player_video / player_live_camera
 """
 
@@ -85,6 +88,7 @@ def traiter_une_frame(frame, frame_size):
 
 
 def lancer_sur_video():
+    """Exécute la détection (et l'évaluation si activée) sur la vidéo configurée."""
     video.charger_video(VIDEO_PATH, FRAME_SIZE, FRAME_RATE, TIME_INTERVAL)
     try:
         while video.video_player_step():
@@ -97,6 +101,7 @@ def lancer_sur_video():
 
 
 def lancer_sur_camera():
+    """Exécute la détection en direct sur le flux MJPEG de la caméra IP configurée."""
     camera.charger_camera(
         CAMERA_IP,
         CAMERA_PORT,
@@ -118,6 +123,7 @@ def lancer_sur_camera():
 
 
 def main():
+    """Point d'entrée : sélectionne la source (`video` ou `camera`) selon `SOURCE`."""
     if SOURCE == "video":
         lancer_sur_video()
     elif SOURCE == "camera":

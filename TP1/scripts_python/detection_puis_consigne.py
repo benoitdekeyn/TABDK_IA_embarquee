@@ -1,6 +1,10 @@
 """
-Point d'entrée principal : lecture vidéo ou caméra IP, détection route + lignes,
-puis calcul sans mémoire inter-frame et annotation de la consigne de direction.
+Script exécutable principal (pipeline complet mini-ville) : lecture vidéo ou caméra IP,
+détection route + lignes jaunes, puis calcul sans mémoire inter-frame et annotation
+de la consigne de navigation (angle en degrés et flèche verte).
+
+Référence rapport : Section V (détection) et Section VI (modélisation géométrique et
+consigne de navigation ; paramètres résumés dans le Tableau III).
 """
 
 from detecter_route_et_lignes import detecter_route_lignes
@@ -66,6 +70,7 @@ def traiter_une_frame(frame, frame_size):
 
 
 def lancer_sur_video():
+    """Exécute le pipeline complet (détection + consigne) sur la vidéo configurée."""
     video.charger_video(VIDEO_PATH, FRAME_SIZE, FRAME_RATE, TIME_INTERVAL)
     try:
         while video.video_player_step():
@@ -78,6 +83,7 @@ def lancer_sur_video():
 
 
 def lancer_sur_camera():
+    """Exécute le pipeline complet en direct sur le flux MJPEG de la caméra IP."""
     camera.charger_camera(
         CAMERA_IP,
         CAMERA_PORT,
@@ -99,6 +105,7 @@ def lancer_sur_camera():
 
 
 def main():
+    """Point d'entrée : sélectionne la source (`video` ou `camera`) selon `SOURCE`."""
     if SOURCE == "video":
         lancer_sur_video()
     elif SOURCE == "camera":

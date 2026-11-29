@@ -1,7 +1,22 @@
 """
-Fonctions géométriques sans mémoire inter-frame (100 % stateless) pour calculer
-la consigne de direction du robot à partir des masques lignes et route :
-- calculer_vecteur_direction(masque_lignes, masque_route=None, ...) -> consigne ou None
+Calcul géométrique sans mémoire inter-frame (100 % stateless) de la consigne de direction
+du robot à partir des masques binaires des lignes jaunes et de la route.
+
+Référence rapport : Section VI (Modélisation géométrique et consigne de navigation),
+en particulier les étapes de la Section VI-C :
+- VI-C-1 : Repérage des bords et identification des tronçons droits
+- VI-C-2 : Détermination du point proche (recentrage latéral)
+- VI-C-3 : Détermination du point lointain (anticipation + porte de sortie)
+- VI-C-4 : Fusion des deux visées (Éq. 1 et Éq. 2)
+- VI-C-5 : Couche de sécurité (répulsion et évitement de coupure)
+
+Convention géométrique (Rapport, début Section VI) :
+- Position du robot = milieu du bord inférieur de l'image `(w // 2, h - 1)`.
+- Repère interne `(X, Y)` : origine au coin bas-droit, `X` vers le haut, `Y` vers la gauche.
+- Angle `angle_deg` dans `[-85, +85]` : `0°` = tout droit, `> 0°` = gauche, `< 0°` = droite.
+
+Fonction exposée :
+- calculer_vecteur_direction(masque_lignes, masque_route=None, ...) -> dict consigne ou None
 """
 
 import cv2 as cv
@@ -35,9 +50,10 @@ def _bord_droit(ligne_pixels, x_ref):
 
 def _construire_info_bord(px_y, ys, bords, demi_longueur_tangente=28):
     """
-    Sur la bande verticale autour de `px_y`, ajuste 2 tangentes locales (moitié haute et
-    moitié basse), retient la plus verticale (`|dx/dy|` minimal) pour prolonger la portion
-    droite de la route, et évalue le point de bord prolongé `px` à `y = px_y`.
+    Estime la tangente locale d'un bord jaune autour de `px_y` (Rapport, Section VI-C-1).
+    Ajuste deux droites `x = a*y + b` par régression linéaire sur la moitié haute et la
+    moitié basse de la bande, retient la plus verticale (`|a|` minimal) pour ignorer un
+    début d'arrondi de carrefour, et calcule le point de bord prolongé `px` à `y = px_y`.
     """
     ys_arr = np.asarray(ys, dtype=float)
     bords_arr = np.asarray(bords, dtype=float)
@@ -64,6 +80,7 @@ def _construire_info_bord(px_y, ys, bords, demi_longueur_tangente=28):
     med_brute = float(np.median(bords_arr))
     px_bord = float(np.clip(px_bord, med_brute - 25.0, med_brute + 25.0))
 
+    # Vecteur directeur unitaire de la tangente (dx = pente, dy = 1) pour le tracé visuel
     norme = float(np.hypot(1.0, pente))
     tx, ty = pente / norme, 1.0 / norme  # tangente unitaire vers le bas
     tang_p1 = (
@@ -172,11 +189,11 @@ def _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w)
 
 def _evaluer_trajet_repulsion(masque_lignes, robot_px, angle_deg, longueur_px, marge_bas_px):
     """
-    Évalue le rayon `robot -> bout` selon `angle_deg` sur `longueur_px` :
-    - retourne `("coupure", 1.0, 0.0, info)` si un pixel touche `masque_lignes` ;
-    - retourne `("proximite", ratio, sens, info)` si un point passe dans la marge latérale
-      `marge_bas_px * (0.4 + 0.6 * y_rel)` ;
-    - retourne `(None, 0.0, 0.0, None)` si le trajet est entièrement hors de la marge.
+    Évalue le rayon `robot -> bout` selon `angle_deg` sur `longueur_px` (Rapport, Section VI-C-5) :
+    - `("coupure", 1.0, 0.0, info)` si un des 30 points touche `masque_lignes` ;
+    - `("proximite", ratio, sens, info)` si un point entre dans la marge latérale de sécurité
+      (réduite linéairement avec la hauteur pour la perspective : `40 %` en haut -> `100 %` en bas) ;
+    - `(None, 0.0, 0.0, None)` si le trajet est entièrement libre.
     """
     h, w = masque_lignes.shape[:2]
     theta = np.radians(angle_deg)
@@ -203,6 +220,7 @@ def _evaluer_trajet_repulsion(masque_lignes, robot_px, angle_deg, longueur_px, m
                 {"point_fleche": (px_x, px_y), "point_ligne": (px_x, px_y), "coupure": True},
             )
 
+        # Compensation de perspective : marge = 40 % de marge_bas_px en haut (y_rel=0), 100 % en bas (y_rel=1)
         y_rel = px_y / max(1, h - 1)
         marge = marge_bas_px * (0.4 + 0.6 * y_rel)
 
@@ -305,9 +323,11 @@ def _calculer_repulsion(
 
 def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
     """
-    Si le segment `A -> B` de la porte de sortie traverse un îlot jaune (`masque_lignes > 0`),
-    rabat la borne la plus proche sur le sommet de l'îlot qui dépasse le plus vers le côté
-    ouvert (`cross < 0`), afin que la porte épouse le goulet le plus resserré sans couper de jaune.
+    Rend une porte de sortie tangente à un îlot jaune qui dépasse (Rapport, Section VI-C-3.3).
+    Si le segment `A -> B` traverse une composante connexe jaune, identifie le pixel de cet îlot
+    qui pénètre le plus vers l'intérieur de la route (produit vectoriel `AB x AI` le plus négatif,
+    car `A -> B` suit le périmètre dans le sens horaire et l'intérieur de l'image est à droite)
+    et y rabat la borne (`A` ou `B`) la plus proche.
     """
     h, w = masque_lignes.shape[:2]
     labels = None
@@ -388,7 +408,9 @@ def _visee_porte_sortie(
     libre = masque_libre[ys, xs].copy()
     jaune = masque_lignes[ys, xs] > 0
 
-    # Combler sur le périmètre 1D toute encoche `libre == False` encadrée de route et SANS jaune
+    # Détection 1D des « trous » (passages 1->0 = -1, puis 0->1 = +1) le long du périmètre :
+    # si une encoche non-route entre deux segments de route ne contient aucun pixel jaune
+    # (ex. marquage blanc coupé par le bord), on la comble pour ne pas fragmenter la porte.
     trans_trous = np.diff(np.concatenate(([1], libre.astype(np.int8), [1])))
     deb_trous = np.flatnonzero(trans_trous == -1)
     fin_trous = np.flatnonzero(trans_trous == 1)
@@ -399,6 +421,7 @@ def _visee_porte_sortie(
     if not np.any(libre):
         return None
 
+    # Extraction de tous les segments continus `libre == True` (0->1 = début, 1->0 = fin)
     transitions = np.diff(np.concatenate(([0], libre.astype(np.int8), [0])))
     debuts = np.flatnonzero(transitions == 1)
     fins = np.flatnonzero(transitions == -1)
@@ -462,9 +485,10 @@ def _visee_porte_sortie(
 
 def _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg, pas_voisins=2):
     """
-    Pour chaque bord détecté (gauche et droit) dans `lectures`, calcule sa courbure locale
-    `|angle(i + pas) - angle(i - pas)|` (en deg) et renseigne `bon_sens` et `est_droit`
-    (tangente stable et orientée dans le sens convergent d'une route droite).
+    Classe chaque bord détecté comme `est_droit` (Rapport, Section VI-C-1) s'il vérifie :
+    1. Orientation dans le sens convergent de la route (`bon_sens` : gauche dans `[-65°, +5°]`,
+       droit dans `[-5°, +65°]`) ;
+    2. Angle stable entre hauteurs voisines (`|angle(i + pas) - angle(i - pas)| <= seuil_courbure_deg`).
     """
     n = len(lectures)
     for idx_cote, est_gauche in ((1, True), (2, False)):
@@ -555,6 +579,7 @@ def calculer_vecteur_direction(
     _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg)
 
     def _largeur_valide(visee):
+        """Vérifie la largeur max autorisée, interpolée du haut (`62 %`) au bas (`100 %` de `w`) pour la perspective (Section VI-C-2)."""
         if visee is None:
             return False
         y_rel = visee["hauteur_visee"]
@@ -643,7 +668,8 @@ def calculer_vecteur_direction(
     if proche is None and loin is None:
         return None
 
-    # 4. Combinaison anticipation (loin) + centrage latéral (proche, borné à [-1, +1])
+    # 4. Fusion des deux visées (Rapport, Section VI-C-4, Éq. 1 et Éq. 2) :
+    #    e_norm = clip(ecart_lateral / demi_voie, -1, 1) ; angle = theta_loin + theta_max_rec * e_norm
     ecart_normalise = None
     if proche is not None and proche["demi_voie_px"] > 0:
         ecart_normalise = float(np.clip(proche["ecart_lateral_px"] / proche["demi_voie_px"], -1.0, 1.0))

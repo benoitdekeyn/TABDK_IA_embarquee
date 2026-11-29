@@ -1,5 +1,12 @@
 """
-Lecteur de flux MJPEG caméra IP (Android IP Camera).
+Lecteur de flux MJPEG issu d'une caméra IP (application Android IP Camera).
+Référence rapport : Section II-A (environnement de test sur flux caméra en direct).
+
+Fonctions exposées :
+- charger_camera(ip, port, username, password, https=True)
+- get_frame() -> (ok, frame)
+- update_window(frame) -> bool
+- fermer_camera()
 """
 
 from dataclasses import dataclass
@@ -23,9 +30,11 @@ _camera: _CameraStream | None = None
 
 
 def charger_camera(ip, port, username, password, https=True):
+    """Ouvre la connexion HTTP/HTTPS en streaming vers `/video/mjpeg` de la caméra IP."""
     global _camera
     fermer_camera()
 
+    # Certificat auto-signé fréquent sur caméra IP locale : on désactive l'avertissement SSL
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     protocole = "https" if https else "http"
     url = f"{protocole}://{ip}:{port}/video/mjpeg"
@@ -42,6 +51,11 @@ def charger_camera(ip, port, username, password, https=True):
 
 
 def get_frame():
+    """
+    Extrait et décode la prochaine image JPEG complète du flux MJPEG continu.
+    Un flux MJPEG concatène des images JPEG délimitées par les marqueurs binaires
+    SOI (`0xFFD8`, début d'image) et EOI (`0xFFD9`, fin d'image).
+    """
     if _camera is None:
         return False, None
 
@@ -71,6 +85,7 @@ def get_frame():
 
 
 def update_window(frame) -> bool:
+    """Affiche la frame dans la fenêtre OpenCV ; retourne False si l'utilisateur appuie sur `q` ou `Échap`."""
     if _camera is None:
         return False
     cv.imshow(WINDOW_NAME, frame)
@@ -78,6 +93,7 @@ def update_window(frame) -> bool:
 
 
 def fermer_camera():
+    """Ferme proprement le flux réseau et détruit les fenêtres OpenCV."""
     global _camera
     if _camera is not None:
         _camera.response.close()

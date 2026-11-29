@@ -1,14 +1,17 @@
 """
-Module d'évaluation pixel à pixel de la détection par rapport à un modèle
-de référence local ultra-fiable (YOLOE open-vocabulary segmentation).
+Évaluation pixel à pixel d'un masque HSV par rapport à un modèle de référence local
+YOLOE open-vocabulary segmentation (avec accélération OpenVINO FP16 si GPU Intel dispo).
+Référence rapport : Section III-A (masque de référence YOLOE) et Section III-B (métriques et CSV).
 
-Ne contient aucune fonction d'annotation sur frame (voir fonctions_annotation_frame.py).
+Ne contient aucune fonction d'annotation sur frame (voir `fonctions_annotation_frame.py`).
 
 Fonctions principales :
 - masque_reference(frame, classes=...)                 -> masque binaire uint8 (H, W) {0, 255}
 - comparer_masques(masque_predit, masque_ref)          -> ResultatComparaison (VP, FP, VN, FN + masques)
-- enregistrer_log_evaluation(comparaison, chemin_log)  -> enregistre VP/FP/VN/FN horodatés en CSV
-- evaluer_detection_masques(masques, frame, frame_size, mots_cles) -> (pourcentages, comparaison)
+- calculer_sensibilite_specificite(comparaison)        -> [sensibilite, specificite]
+- enregistrer_log_evaluation(comparaison, chemin_log)  -> ajoute une ligne horodatée dans le CSV
+- finaliser_log_evaluation(chemin_log)                 -> ajoute les lignes `moyennes` et `parametres`
+- evaluer_detection_masque(masque, frame, ...)         -> ([sensibilite, specificite], comparaison)
 """
 
 from __future__ import annotations
@@ -84,6 +87,7 @@ class ResultatComparaison:
 
 
 def _openvino_gpu_disponible() -> bool:
+    """Vérifie si un GPU intégré Intel est utilisable via OpenVINO (Rapport, Section III-A)."""
     try:
         import openvino as ov
 
@@ -93,6 +97,7 @@ def _openvino_gpu_disponible() -> bool:
 
 
 def _choisir_device(device: str | None) -> str:
+    """Sélectionne automatiquement le meilleur accélérateur disponible (CUDA > XPU/OpenVINO > MPS > CPU)."""
     if device is not None:
         return device
     try:
@@ -116,6 +121,7 @@ def _resoudre_imgsz(
     imgsz: int | tuple[int, int],
     frame_size: tuple[int, int] | None,
 ) -> int | tuple[int, int]:
+    """Arrondit `(h, w)` au multiple de 32 supérieur (stride maximal de l'architecture YOLO)."""
     if frame_size is None:
         return imgsz
     w, h = int(frame_size[0]), int(frame_size[1])
@@ -130,6 +136,10 @@ def _charger_modele_yoloe(
     imgsz: int | tuple[int, int],
     device: str,
 ) -> tuple[object, str]:
+    """
+    Charge et met en cache YOLOE configuré sur `classes` (Rapport, Section III-A).
+    Sur GPU Intel (`xpu`), exporte une fois le modèle en OpenVINO FP16 dans `.cache_openvino/`.
+    """
     cle = (model_name, classes, imgsz, device)
     if cle in _MODELE_CACHE:
         return _MODELE_CACHE[cle]
@@ -214,7 +224,10 @@ def comparer_masques(
     masque_predit: np.ndarray,
     masque_ref: np.ndarray,
 ) -> ResultatComparaison:
-    """Compare pixel à pixel deux masques binaires uint8 (H, W) identiques en forme."""
+    """
+    Compare pixel à pixel deux masques binaires `{0, 255}` (Rapport, Section III-B) :
+    VP (détecté et réel), FP (détecté à tort), VN (rejeté à raison), FN (oublié).
+    """
     pred_pos = masque_predit > 0
     ref_pos = masque_ref > 0
 

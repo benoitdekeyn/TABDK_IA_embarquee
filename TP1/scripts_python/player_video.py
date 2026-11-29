@@ -1,5 +1,19 @@
 """
-Lecteur vidéo pilotable (clavier : q quitter, Espace pause, flèches ←/→ ±1s).
+Lecteur vidéo interactif avec sonde HSV au curseur et synchronisation temps réel.
+Référence rapport : Section II-A (commandes play/pause, saut ±1 s, lecture HSV sur image brute).
+
+Commandes clavier :
+- `Espace`     : lecture / pause (la sonde HSV reste active en pause)
+- `←` / `→`    : reculer / avancer de 1 seconde
+- `q` / `Échap`: quitter (finalise automatiquement le log CSV d'évaluation)
+
+Fonctions exposées :
+- charger_video(video_path, frame_size, frame_rate, time_interval)
+- video_player_step() -> bool
+- get_frame() -> (ok, frame)
+- get_video_timestamp() -> str
+- update_window(frame) -> bool
+- fermer_video()
 """
 
 import math
@@ -94,6 +108,7 @@ def _dessiner_hsv_curseur(player: _VideoPlayer):
 
 
 def _on_mouse(event, x, y, flags, param):
+    """Callback souris OpenCV : met à jour la sonde HSV (et rafraîchit immédiatement si en pause)."""
     if _player is None or event != cv.EVENT_MOUSEMOVE:
         return
     _player.mouse_pos = (x, y)
@@ -102,6 +117,7 @@ def _on_mouse(event, x, y, flags, param):
 
 
 def _seek_video(player: _VideoPlayer, direction: int) -> bool:
+    """Déplace la lecture de `direction` seconde(s) (-1 ou +1) dans `[start_frame, end_frame[`."""
     current_frame = player.frame_index - 1
     frame_step = max(1, int(round(player.video_fps)))
     target_frame = min(
@@ -115,6 +131,7 @@ def _seek_video(player: _VideoPlayer, direction: int) -> bool:
     player.frame_index = target_frame
     target_time = (target_frame - player.start_frame) / player.video_fps
     now = time.perf_counter()
+    # Recale l'horloge temps réel sur la nouvelle position pour éviter de sauter des frames
     player.playback_start = now - target_time
     player.next_frame_time = target_time
     if player.paused:
@@ -123,11 +140,13 @@ def _seek_video(player: _VideoPlayer, direction: int) -> bool:
 
 
 def _handle_key(player: _VideoPlayer, key: int) -> bool:
+    """Traite une touche clavier (`q`/Échap, Espace, flèches ←/→) ; retourne False pour quitter."""
     if key in (ord("q"), 27):
         player.stopped = True
         return False
     if key == ord(" "):
         if player.paused:
+            # Compense la durée de la pause sur l'horloge de référence
             player.playback_start += time.perf_counter() - player.pause_start
             player.paused = False
         else:
@@ -142,6 +161,10 @@ def _handle_key(player: _VideoPlayer, key: int) -> bool:
 
 
 def charger_video(video_path, frame_size, frame_rate, time_interval):
+    """
+    Ouvre `video_path` sur l'intervalle `[t_debut, t_fin]` (en secondes), redimensionne à `frame_size`,
+    cadence au maximum à `frame_rate` Hz et initialise un fichier de log CSV horodaté.
+    """
     global _player
     fermer_video()
 
@@ -189,6 +212,10 @@ def get_video_timestamp() -> str:
 
 
 def video_player_step() -> bool:
+    """
+    Avance jusqu'à la prochaine frame à afficher (gère la pause et saute les frames en retard
+    pour respecter le temps réel). Retourne False à la fin de l'intervalle ou si l'utilisateur quitte.
+    """
     if _player is None or _player.stopped:
         return False
 
@@ -237,6 +264,7 @@ def video_player_step() -> bool:
 
 
 def get_frame():
+    """Retourne `(True, frame)` pour la frame préparée par `video_player_step()`, ou `(False, None)`."""
     if _player is None or _player.pending_frame is None:
         return False, None
     frame = _player.pending_frame
@@ -245,6 +273,7 @@ def get_frame():
 
 
 def update_window(frame) -> bool:
+    """Affiche `frame` avec la sonde HSV, attend le délai temps réel et lit le clavier."""
     if _player is None:
         return False
 
@@ -270,6 +299,7 @@ def update_window(frame) -> bool:
 
 
 def fermer_video():
+    """Libère le flux vidéo, ajoute la ligne de moyennes au CSV d'évaluation et ferme les fenêtres."""
     global _player
     if _player is not None:
         _player.stream.release()
