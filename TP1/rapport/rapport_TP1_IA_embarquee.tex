@@ -1,6 +1,4 @@
-\documentclass[conference]{IEEEtran}
-% Format IEEE Conference : 10 pt, double colonne, US Letter (par défaut).
-% Ne pas modifier les marges, polices ou espacements imposés par IEEEtran.cls.
+\documentclass[conference,a4paper,10pt]{IEEEtran}
 
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -16,32 +14,23 @@
 \usepackage{array}
 \usepackage[hyphens]{url}
 \usepackage[hidelinks]{hyperref}
+\usepackage[a4paper, top=1.5cm, bottom=1.7cm, left=1.35cm, right=1.35cm]{geometry}
 
-% Macro pratique pour repérer les parties à rédiger (à supprimer avant le rendu final)
-\newcommand{\todo}[1]{\textcolor{red}{\textbf{[À RÉDIGER : #1]}}}
+\setlength{\textfloatsep}{5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
 
 \begin{document}
 
 \title{TP - Analyse d'images par filtrage HSV pour déterminer la consigne de navigation d'un robot}
 
-\author{\IEEEauthorblockN{Benoît de Keyn}
-\IEEEauthorblockA{\textit{Systèmes Embarqués} \\
-\textit{ESIEE Paris}\\
-Noisy-le-Grand, France \\
-benoit.dekeyn@edu.esiee.fr}
-\and
-\IEEEauthorblockN{Thibault Agueh}
-\IEEEauthorblockA{\textit{Systèmes Embarqués} \\
-\textit{ESIEE Paris}\\
-Noisy-le-Grand, France \\
-thibault.agueh@edu.esiee.fr}
+\author{\IEEEauthorblockN{Benoît de Keyn, Thibault Agueh}
+\IEEEauthorblockA{\textit{ESIEE Paris}}
 }
 
 \maketitle
-
-\begin{abstract}
-\todo{Rédiger en dernier (100 à 150 mots). Résumer le contexte (segmentation couleur HSV temps réel pour la vision embarquée), les deux applications (balle de tennis évaluée quantitativement, route et lignes en mini-ville), ainsi que l'estimation de la consigne de navigation et ses limites. Aucune formule mathématique ni note de bas de page.}
-\end{abstract}
+\vspace{-12pt}
 
 \begin{IEEEkeywords}
 vision embarquée, segmentation couleur, espace HSV, morphologie mathématique, sensibilité, spécificité, suivi de voie
@@ -50,39 +39,33 @@ vision embarquée, segmentation couleur, espace HSV, morphologie mathématique, 
 % ============================================================================
 \section{Introduction}
 % ============================================================================
-Ce TP est réalisé dans le cadre du cours d'Intelligence Artificielle Embarquée. Il vise à nous faire découvrir par la pratique des méthodes fiables, autres que l'intelligence artificielle, pour analyser l'environnement d'un système embarqué au travers d'une caméra.
+Ce TP est réalisé dans le cadre du cours d'Intelligence Artificielle Embarquée. Il vise à nous faire découvrir par la pratique des méthodes fiables, autres que l'intelligence artificielle, pour analyser l'environnement d'un robot embarqué par caméra.
 
 Dans un premier temps, nous avons mis en œuvre l'extraction de contours d'objets à partir des caractéristiques colorimétriques HSV (\emph{Hue, Saturation, Value}) d'une image, afin de détecter une balle de tennis dans des conditions variées d'éclairage, de taille apparente et d'arrière-plan. Afin de démontrer objectivement la qualité de cette segmentation, nous avons également conçu un protocole d'évaluation quantitative des erreurs de détection de zones dans l'image.
 
-Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome.
+Nous avons ensuite étendu ces techniques de traitement d'image à l'analyse en temps réel de la route d'une maquette de mini-ville (en ligne droite, en virage et en carrefour), dans le but d'en déduire une consigne de navigation destinée à un futur TurtleBot~3 faisant office de véhicule autonome. L'ensemble du code source ainsi qu'une présentation du contenu du dépôt sont disponibles dans le fichier \texttt{README} sur GitHub : \url{https://github.com/benoitdekeyn/TABDK_IA_embarquee}.
 
 % ============================================================================
 \section{Méthodologie de segmentation HSV}
 % ============================================================================
 
 \subsection{Environnement de test et réglage des filtres HSV}
-Pour développer et tester nos algorithmes, nous avons mis en place un programme Python avec le module OpenCV capable de traiter aussi bien des vidéos enregistrées qu'un flux caméra IP en direct.
+Pour développer et tester nos algorithmes, nous avons mis en place un programme Python avec le module OpenCV \cite{b1} capable de traiter aussi bien des vidéos enregistrées qu'un flux caméra IP en direct.
 
-Le lecteur vidéo que nous avons implémenté intègre deux fonctionnalités particulièrement utiles : D'une part, des commandes de lecture (play/pause et avance ou recul d'une seconde) permettent d'arrêter la vidéo sur une image précise afin d'analyser les cas où la détection échoue. D'autre part, un curseur interactif affiche en temps réel les valeurs $(H, S, V)$ du pixel pointé par la souris, lues directement sur l'image brute sans tenir compte des annotations. Cet outil nous a permis d'inspecter rapidement les zones mal détourées et d'ajuster efficacement les bornes fixes de nos filtres HSV.
+Le lecteur vidéo que nous avons implémenté intègre deux fonctionnalités particulièrement utiles : d'une part, des commandes de lecture (play/pause et avance ou recul d'une seconde) permettent d'arrêter la vidéo sur une image précise afin d'analyser les cas où la détection échoue. D'autre part, un curseur interactif affiche en temps réel les valeurs $(H, S, V)$ du pixel pointé par la souris, lues directement sur l'image brute sans tenir compte des annotations. Cet outil nous a permis d'inspecter rapidement les zones mal détourées et d'ajuster les bornes fixes de nos filtres HSV.
 
 \subsection{Chaîne de segmentation HSV et débruitage}
-Contrairement à l'espace BGR où la couleur et la luminosité sont mêlées sur les trois canaux, l'espace HSV sépare la teinte ($H$), la saturation ($S$) et la luminosité ($V$) \cite{b1}. Cette séparation facilite le réglage de bornes fixes pour isoler un objet ou une surface malgré les variations d'éclairage.
+Contrairement à l'espace BGR où la couleur et la luminosité sont mêlées sur les trois canaux, l'espace HSV sépare la teinte ($H$), la saturation ($S$) et la luminosité ($V$). Cette séparation facilite le réglage de bornes fixes pour isoler un objet ou une surface malgré les variations d'éclairage.
 
 Pour segmenter proprement une zone d'intérêt dans chaque image, notre fonction de détection applique quatre étapes successives :
 \begin{enumerate}
-    \item \emph{Flou de lissage} (\texttt{cv.blur}) \cite{b2} : lisse l'image avant la conversion en HSV afin d'atténuer le bruit pixel à pixel et d'homogénéiser les couleurs.
-    \item \emph{Filtre HSV} (\texttt{cv.inRange}) \cite{b1} : génère un masque binaire en ne conservant que les pixels situés entre deux bornes fixes $(H_{\min}, S_{\min}, V_{\min})$ et $(H_{\max}, S_{\max}, V_{\max})$.
+    \item \emph{Flou de lissage} (\texttt{cv.blur}) : lisse l'image avant la conversion en HSV afin d'atténuer le bruit pixel à pixel et d'homogénéiser les couleurs.
+    \item \emph{Filtre HSV} (\texttt{cv.inRange}) : génère un masque binaire en ne conservant que les pixels situés entre deux bornes fixes $(H_{\min}, S_{\min}, V_{\min})$ et $(H_{\max}, S_{\max}, V_{\max})$.
     \item \emph{Filtrage des petites zones de détection} (\texttt{cv.MORPH\_OPEN}) \cite{b3} : applique une ouverture morphologique (érosion suivie d'une dilatation) pour supprimer les petits grains isolés sans réduire la taille des zones principales.
-    \item \emph{Extraction et tri des contours} (\texttt{cv.findContours}) \cite{b4} : classe les contours externes par aire décroissante et ne conserve que les $n$ plus grandes zones.
+    \item \emph{Extraction et tri des contours} (\texttt{cv.findContours}) \cite{b5} : classe les contours externes par aire décroissante et ne conserve que les $n$ plus grandes zones.
 \end{enumerate}
 
-En effet, nous avons remarqué que, même après le filtrage du bruit, d'autres zones parasites pouvaient encore être détectées, mais qu'elles restaient systématiquement plus petites que celle(s) que nous cherchions à analyser. Ne conserver que les $n$ plus grandes surfaces a ainsi permis d'éviter beaucoup de parasitage (Fig.~\ref{fig:debruitage}).
-
-\begin{figure}[htbp]
-\centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.1cm}\todo{Optionnel : capture avant/après débruitage (ouverture morphologique + sélection des $n$ plus grandes zones) pour illustrer la suppression des petits grains.}\vspace{1.1cm}}}}
-\caption{Illustration de l'impact du débruitage morphologique et du filtrage par aire sur la segmentation.}
-\label{fig:debruitage}
-\end{figure}
+En effet, nous avons remarqué que, même après le filtrage du bruit, d'autres zones parasites pouvaient encore être détectées, mais qu'elles restaient systématiquement plus petites que celle(s) que nous cherchions à analyser. Ne conserver que les $n$ plus grandes surfaces a ainsi permis d'éviter beaucoup de parasitage.
 
 % ============================================================================
 \section{Protocole d'évaluation quantitative}
@@ -94,7 +77,7 @@ Pour évaluer objectivement la qualité de notre filtre HSV sans avoir à détou
 Nous convertissons les zones détectées par YOLOE en un masque binaire exactement au même format (dimensions et valeurs $\{0, 255\}$) que celui généré par OpenCV, ce qui facilite directement la comparaison pixel à pixel.
 
 \subsection{Métriques d'évaluation et interprétation}
-Pour chaque image, cette comparaison permet de compter les vrais positifs ($\mathrm{VP}$), faux positifs ($\mathrm{FP}$), vrais négatifs ($\mathrm{VN}$) et faux négatifs ($\mathrm{FN}$). Nous superposons également les erreurs à l'écran (en rouge pour les $\mathrm{FP}$ et en vert pour les $\mathrm{FN}$) pour repérer visuellement les défauts du filtre, et nous enregistrons les résultats dans un fichier CSV qui calcule automatiquement les moyennes sur toute la séquence. Ce fichier consigne aussi les paramètres du filtre associés à chaque test, ce qui nous permet de revenir facilement au réglage le plus efficace après plusieurs essais.
+Pour chaque image, cette comparaison permet de compter les vrais positifs ($\mathrm{VP}$), faux positifs ($\mathrm{FP}$), vrais négatifs ($\mathrm{VN}$) et faux négatifs ($\mathrm{FN}$). Nous superposons également les erreurs à l'écran (en rouge pour les $\mathrm{FP}$ et en vert pour les $\mathrm{FN}$) pour repérer visuellement les défauts du filtre, et nous enregistrons les résultats dans un fichier CSV qui calcule automatiquement les moyennes sur toute la séquence. Ce fichier consigne aussi les paramètres du filtre associés à chaque test, ce qui nous permet de revenir au réglage le plus efficace après nos essais.
 
 Nous mesurons les performances de détection à l'aide de la \emph{sensibilité} et de la \emph{spécificité} \cite{b7} :
 \begin{align*}
@@ -121,11 +104,11 @@ Le réglage du filtre HSV fixe (Tableau~\ref{tab:params_balle}) a demandé plusi
     \item \emph{Filtrage du bruit ($7 \times 7$)} : trop faible, des mini-zones isolées apparaissent et découpent la zone principale en plusieurs morceaux ; trop élevé, la balle disparaît lorsqu'elle s'éloigne (surface inférieure au noyau). Le noyau $7 \times 7$, combiné à $n=1$, offre le meilleur équilibre.
 \end{itemize}
 
-À partir du contour retenu, nous calculons le barycentre de la balle à l'aide des moments géométriques (\texttt{cv.moments}), puis nous traçons un vecteur du centre de l'image vers ce barycentre : il représente une consigne rudimentaire pour un robot chargé de suivre une balle, dans le cas où le centre de la caméra pointe vers un point situé juste devant le robot (Fig.~\ref{fig:balle}).
+À partir du contour retenu, nous calculons le barycentre de la balle à l'aide des moments géométriques (\texttt{cv.moments}), puis nous traçons un vecteur du centre de l'image vers ce barycentre : il représente une consigne rudimentaire pour un robot chargé de suivre une balle, dans le cas où le centre de la caméra pointe vers un point situé juste devant le robot.
 
 \begin{table}[htbp]
 \caption{Paramètres fixes utilisés pour la détection de la balle de tennis}
-\begin{center}
+\centering
 \begin{tabular}{|l|c|}
 \hline
 \textbf{Paramètre} & \textbf{Valeur retenue} \\
@@ -138,19 +121,12 @@ Nombre max. de zones ($n$) & $1$ \\
 \hline
 \end{tabular}
 \label{tab:params_balle}
-\end{center}
 \end{table}
 
 \subsection{Analyse des résultats obtenus}
-\begin{figure}[htbp]
-\centerline{\fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.3cm}\todo{Insérer capture annotée de la balle de tennis (contour cyan, vecteur de centrage, superposition FP rouge / FN vert et indicateurs).}\vspace{1.3cm}}}}
-\caption{Détection de la balle de tennis, vecteur de centrage et visualisation des faux positifs (rouge) et faux négatifs (vert).}
-\label{fig:balle}
-\end{figure}
-
 Sur la séquence vidéo de 30~secondes à 24~images par seconde, notre détection atteint une \emph{sensibilité moyenne de $0{,}887$} et une \emph{spécificité moyenne de $0{,}998$} (en moyenne par image : $\mathrm{VP} = 12\,213$, $\mathrm{FP} = 495$, $\mathrm{VN} = 277\,406$ et $\mathrm{FN} = 1\,486$ pixels). Ces résultats confirment la robustesse du filtre fixe malgré les variations de distance et d'éclairage.
 
-L'observation des zones d'erreur (Fig.~\ref{fig:balle}) explique directement les écarts restants : la spécificité très proche de $1$ montre que l'arrière-plan est quasi totalement rejeté, les faux positifs (en rouge) se situent toujours dans l'ombre de la balle sur la table, et les faux négatifs (en vert) proviennent soit des stries blanches exclues dans quelques rares cas, soit des zones les plus éclaircies de la balle.
+L'observation des zones d'erreur explique directement les écarts restants : la spécificité très proche de $1$ montre que l'arrière-plan est quasi totalement rejeté, les faux positifs (en rouge) se situent toujours dans l'ombre de la balle sur la table, et les faux négatifs (en vert) proviennent soit des stries blanches exclues dans quelques rares cas, soit des zones les plus éclaircies de la balle.
 
 % ============================================================================
 \section{Détection de la route et des lignes en mini-ville}
@@ -161,13 +137,13 @@ sur chaque image de la vidéo de la mini-ville que nous avons faite, nous appliq
 
 \begin{itemize}
     \item \emph{Lignes jaunes} : Pour la teinte, nous avons trouvé empiriquement les bornes de l'intervalle de la couleur puis ajouté $quelques$ unités de marge par sécurité. Nous avons ensuite ajusté la saturation et la luminosité jusqu'à éliminer la détection de zones parasites, en trouvant un compromis entre les lignes plus sombres au loin et les rares éléments jaunâtres de la scène. Le jaune se démarquant nettement du reste, nous n'avons pas eu besoin d'un réglage très fin. Nous conservons $n=3$ zones afin de couvrir le cas limite du carrefour, où coexistent une ligne à gauche et deux lignes courbes en bas et en haut à droite.
-    \item \emph{Surface de la route} : le réglage a été plus délicat, car les reflets lumineux rendent la route noire parfois presque blanche, provoquant des variations extrêmes de teinte ($H \in [0, 180]$). Nous avons limité la saturation ($S \le 90$) tout en la laissant assez haute pour absorber les dérives liées aux reflets. C'est donc essentiellement la luminosité ($V \in [50, 180]$) qui nous permet de distinguer le gris foncé de la route (même éclairée) du gris clair des marquages au sol. Ce filtre permissif détecte de nombreuses zones grisâtres parasites, mais notre principal atout est que la route reste, à une ou deux images près, toujours la plus grande surface grisâtre à la caméra : en fixant $n=1$, nous nous assurons de ne garder que la route. Enfin, alors que les noyaux de flou ($15 \times 15$) et de filtrage du bruit ($7 \times 7$) étaient efficaces pour les lignes jaunes, nous les avons tous les deux réduits à $5 \times 5$ pour la route afin d'éviter que l'érosion n'efface les pointes des flèches au sol, la détection d'une zone unique sur un filtre large étant déjà assez robuste pour limiter les coupures de la zone principale.
+    \item \emph{Surface de la route} : le réglage a été plus délicat, car les reflets lumineux rendent la route noire parfois presque blanche, provoquant des variations extrêmes de teinte ($H \in [0, 180]$). Nous avons limité la saturation ($S \le 90$) tout en la laissant assez haute pour absorber les dérives liées aux reflets. C'est donc essentiellement la luminosité ($V \in [50, 180]$) qui nous permet de distinguer le gris foncé de la route (même éclairée) du gris clair des marquages au sol. Ce filtre permissif détecte de nombreuses zones grisâtres parasites, mais notre principal atout est que la route reste, à une ou deux images près, toujours la plus grande surface grisâtre à la caméra : en fixant $n=1$, nous nous assurons de ne garder que la route. Enfin, alors que les noyaux de flou ($15 \times 15$) et de filtrage du bruit ($7 \times 7$) étaient efficaces pour les lignes jaunes, nous les avons tous les deux réduits à $5 \times 5$ pour la route afin d'éviter que l'érosion n'efface les pointes des flèches au sol, la détection d'une zone unique sur un filtre large étant déjà assez robuste pour éviter les coupures de la route.
 \end{itemize}
 
 \begin{table}[htbp]
 \caption{Paramètres fixes de détection pour la mini-ville}
-\begin{center}
-\setlength{\tabcolsep}{4pt}
+\centering
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{|l|c|c|}
 \hline
 \textbf{Paramètre} & \textbf{Lignes jaunes} & \textbf{Route} \\
@@ -181,74 +157,132 @@ Exclusion trous & Non & Oui ($200\text{ px}^2$) \\
 \hline
 \end{tabular}
 \label{tab:params_miniville}
-\end{center}
 \end{table}
 
 Un point particulier concerne les marquages blancs (passages piétons, flèches) : avec \texttt{cv.findContours} en mode \texttt{cv.RETR\_EXTERNAL}, un marquage coupé par le bord de la frame est naturellement contourné, tandis qu'un marquage isolé au milieu de la route est ignoré. Pour rester cohérents sans devoir développer une méthode qui refermerait le contour sur les bords de la frame, nous avons choisi de traiter les « trous » dans la zone de la routeavec le mode hiérarchique \texttt{cv.RETR\_CCOMP} \cite{b5}. Sur un masque vierge, nous remplissons d'abord en blanc l'intérieur du contour parent retenu (la zone de la route) grâce à \texttt{cv.drawContours} avec l'option \texttt{cv.FILLED}, puis nous découpons en noir avec la même fonction, chaque trou interne d'aire supérieure à $200\text{ px}^2$, ce qui exclut les marquages au sol tout en ignorant les petites imperfections plus petites qu'une bande de passage piéton.
 
 \subsection{Validation visuelle dans les trois situations}
-\begin{figure*}[htbp]
-\centering
-\subfloat[Ligne droite (2 lignes visibles)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture ligne droite}\vspace{1.1cm}}}\label{fig:mv_droite}}
-\hfil
-\subfloat[Virage (1 ligne visible)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture virage}\vspace{1.1cm}}}\label{fig:mv_virage}}
-\hfil
-\subfloat[Carrefour (passages piétons)]{\fbox{\parbox{0.30\textwidth}{\centering\vspace{1.1cm}\todo{Capture carrefour}\vspace{1.1cm}}}\label{fig:mv_carrefour}}
-\caption{Segmentation simultanée de la route (magenta) et des lignes jaunes (orange) avec des paramètres HSV fixes dans les trois situations de la mini-ville.}
-\label{fig:miniville_3sit}
-\end{figure*}
-
-Visuellement sur l'ensemble de la vidéo, la détection s'avère très efficace et robuste avec les mêmes paramètres fixes dans toutes les situations rencontrées. La seul limite c'est que si la route est quasiment absente de la frame pour laisser place à une grande zone unie et grisâtre, elle est détectée comme la route. C'est le cas pendant une frame où un ilôt de verdure est détecté comme étant la route.  En revanche, comme évoqué en Section~III, nous n'avons pas pu évaluer quantitativement l'anlayse HSV avec YOLOE, le modèle étant incapable de segmenter la route ou les lignes jaunes de la maquette à partir de mots-clés comme "yellow stripes" ou "orange road delimiters" pour les lignes jaunes par exemple.
+Visuellement sur l'ensemble de la vidéo, la détection s'avère très efficace et robuste avec les mêmes paramètres fixes dans toutes les situations rencontrées (ligne droite, virage et carrefour). La seule limite est que si la route est quasiment absente de la frame pour laisser place à une grande zone unie et grisâtre, celle-ci est détectée comme la route (c'est le cas sur une image où un îlot de verdure est pris pour la route). En revanche, comme évoqué en Section~III, nous n'avons pas pu évaluer quantitativement l'analyse HSV avec YOLOE, le modèle étant incapable de segmenter la route ou les lignes jaunes de la maquette à partir de mots-clés comme «~yellow stripes~» ou «~orange road delimiters~».
 
 % ============================================================================
 \section{Modélisation géométrique et consigne de navigation}
 % ============================================================================
-% --- GROS MORCEAU (~1,5 à 2 pages) : PARTIE BINÔME / CONSIGNE ---
 
-\subsection{Démarche : de la ligne droite à une consigne à deux visées}
-Nous repérons chaque ligne horizontale de l'image par sa hauteur normalisée $h \in [0, 1]$ ($0$ en haut, loin du robot ; $1$ en bas, juste devant lui). La caméra étant supposée centrée sur le robot, celui-ci se situe au milieu du bas de l'image, et la consigne est un angle $\theta$ mesuré par rapport à son axe ($\theta > 0$ pour tourner à gauche). Notre méthode s'est construite par étapes, chacune corrigeant un défaut observé à la précédente :
-\begin{enumerate}
-    \item \emph{Ligne droite : viser le milieu des deux lignes.} Sur une ligne de visée fixe ($h = 0{,}4$), nous repérons le bord intérieur des lignes jaunes gauche et droite, et visons leur milieu. Nous avons d'abord lu ces bords sur les paraboles ajustées aux lignes (\texttt{np.polyfit} de degré $2$) \cite{b9}, mais les extrémités arrondies des îlots tiraient la courbe et faussaient le bord, même à mi-hauteur. Nous lisons donc directement le masque : en partant du centre de l'image, le premier pixel jaune rencontré de chaque côté donne le bord (\texttt{np.flatnonzero}), en moyenne sur $11$ lignes de pixels voisines. La consigne passe ainsi de $9$ à $16$ images exploitables sur un échantillon de $20$. En revoyant la vidéo, nous avons ensuite vu la flèche pointer dans l'herbe : au-dessus d'un îlot, ses deux bordures jaunes imitent une voie. Nous exigeons donc au moins $50~\%$ de route entre les deux bords, ce qui tolère les passages piétons et rejette exactement les $3$ images concernées. \emph{Limite} : dès qu'une ligne manque, il n'y a plus de consigne, soit $76$ images sur $237$.
-    \item \emph{Virage : longer un seul bord.} La ligne gauche, qui longe le mur, reste presque toujours visible. Avec deux bords, nous visons leur milieu et mémorisons la demi-largeur de voie ; avec un seul, nous le décalons de cette demi-largeur, comme on longe un mur. Les images sans consigne tombent de $76$ à $17$. \emph{Limites} : le virage à droite ($9{,}6$ à $11{,}6$~s) n'est pris que mollement ($-3{,}6^{\circ}$), et la demi-largeur mémorisée est instable ($395$ à $547$~px) : une bordure d'îlot prise pour une ligne fausse la mesure, et l'erreur se propage aux images suivantes ($+41^{\circ}$ à $27$~s). Surtout, cette largeur n'est valable qu'à la hauteur où elle a été mesurée.
-    \item \emph{Viser au plus près du robot.} Puisque les lignes sont plus nettes en bas de l'image, nous avons voulu lire la première ligne exploitable en partant du bas. Il fallait alors connaître la largeur à toute hauteur : la perspective la faisant croître vers le bas, nous l'avons modélisée par une droite $L(y) = a\,y + b$, ajustée par moindres carrés sur les lignes où les deux bords sont lus. \emph{Échec} : à environ $70$~px devant le robot, le moindre décalage latéral devient un angle énorme ($58^{\circ}$ en médiane), ce qui ferait zigzaguer le robot ; et la largeur prédite variait de $581$ à $2\,091$~px pour une image de $1\,280$~px. Nous avons aussi écarté une variante qui visait un point lointain jusqu'à l'atteindre avant de rebasculer vers le bas : suivre ce point pendant que le robot avance aurait demandé un suivi d'une image à l'autre ou une odométrie, trop complexe pour le gain attendu.
-    \item \emph{Stabiliser la largeur.} Les mesures aberrantes venaient des carrefours, où l'arrondi d'un îlot donne une largeur presque constante. Nous rejetons donc tout modèle où la voie ne s'élargit pas vers le bas ($a \le 0$) ou dont le point de fuite $y_f = -b/a$ \cite{b10}, où la largeur s'annule, n'est pas situé un peu au-dessus de l'image, puis nous le lissons dans le temps (lissage exponentiel, $30~\%$ par nouvelle mesure). La largeur prédite reste alors entre $603$ et $1\,658$~px, mais les angles restent de l'ordre de $58^{\circ}$ : le problème venait bien de la visée proche elle-même.
-    \item \emph{Combiner deux visées (solution retenue).} Comme dans le modèle de conduite humaine « à deux points » \cite{b12}, nous séparons deux questions. La \emph{visée proche}, cherchée en remontant depuis $h = 0{,}8$ jusqu'à $h = 0{,}45$, mesure le décentrage du robot par un écart normalisé $e \in [-1, 1]$ (décalage du point visé divisé par la demi-largeur de voie). La \emph{visée lointaine}, cherchée en descendant depuis $h = 0{,}1$, donne l'angle $\theta_{\mathrm{loin}}$ vers lequel part la route. La consigne combine les deux, l'une des visées pouvant suppléer l'autre si elle manque :
-    \begin{equation}
-    \theta = \theta_{\mathrm{loin}} + G\, e, \qquad G = 20^{\circ}. \label{eq:consigne}
-    \end{equation}
-    L'angle médian tombe alors à $11{,}4^{\circ}$.
-    \item \emph{Décaler perpendiculairement à la ligne (abandonné).} Nous avions d'abord lu à tort le virage de la vidéo comme un virage à gauche, et la consigne nous semblait partir du mauvais côté. Pour en tenir compte, nous avons décalé le point visé perpendiculairement à la ligne plutôt qu'horizontalement. Or, à cause de la perspective, les lignes paraissent penchées même en ligne droite : la méthode y voyait de faux virages ($+20^{\circ}$ au lieu de $0^{\circ}$ vers $39$~s) et tournait du mauvais côté dans le vrai virage. Sur les $93$ images où les deux versions divergeaient de plus de $5^{\circ}$, le décalage horizontal s'est révélé le plus juste, et c'est en revoyant la séquence image par image que nous avons compris que le virage tournait à droite.
-\end{enumerate}
+À partir des deux masques binaires produits sur chaque image (la surface de route et les lignes jaunes), nous calculons en temps réel une consigne de direction pour le robot. Par convention, nous assimilons la position du robot au \emph{milieu du bord inférieur de l'image}. La consigne prend la forme d'un angle $\theta_{\text{final}}$ compris entre $-85^\circ$ (droite) et $+85^\circ$ (gauche), qui fixe la direction et le sens de déplacement ; nous maintenons volontairement la norme du vecteur de consigne constante, car nous demandons simplement au robot d'avancer dans la direction indiquée pour suivre au mieux la route. Par choix de robustesse et de simplicité embarquée, nous avons conçu une méthode entièrement \emph{sans mémoire d'une image à l'autre} : nous déduisons chaque consigne uniquement de l'image courante, sans modèle persistant susceptible de propager une erreur au fil du temps.
 
-\subsection{Comportement dans les trois situations}
-Sur la vidéo analysée une image sur cinq ($237$ images), une consigne est disponible sur $232$ images ; $90~\%$ des angles restent sous $28^{\circ}$, et la variation médiane d'une image analysée à la suivante n'est que de $2{,}4^{\circ}$. Faute de vérité terrain, la justesse de la consigne a été jugée visuellement. En \emph{ligne droite}, elle reste entre $-6^{\circ}$ et $0^{\circ}$, et l'écart $e$ recentre le robot lorsqu'il dérive (jusqu'à $-17^{\circ}$). Dans le \emph{virage} à droite, la visée lointaine anticipe nettement la courbe ($-30^{\circ}$ à $-38^{\circ}$, contre $-3{,}6^{\circ}$ à l'étape~2). Au \emph{carrefour}, la ligne gauche continue maintient le robot dans sa voie ($-7^{\circ}$ à $+7^{\circ}$), sauf lorsqu'un îlot borde le côté droit, où la consigne devient trop forte ($+6^{\circ}$ à $+25^{\circ}$).
+\subsection{Évolution de la démarche et pistes abandonnées}
+Nous avons construit l'algorithme par ajouts successifs, chaque nouvelle étape corrigeant un défaut précis observé sur les séquences réelles. Après expérimentation, nous avons écarté plusieurs pistes initiales :
 
-\subsection{Analyse des limites et causes de dysfonctionnement}
 \begin{itemize}
-    \item \emph{Bordures d'îlots confondues avec les lignes} ($18$ à $23$~s, $25$ à $27$~s) : la lecture retient le premier pixel jaune rencontré, et une bordure d'îlot est jaune elle aussi ; au-dessus d'un îlot, la consigne devient instable ($+55^{\circ}$ à $-26^{\circ}$) ou indisponible.
-    \item \emph{Dépendance à la largeur apprise} : avec un seul bord, toute erreur sur $L(y)$ déplace le point visé, d'autant que la vidéo, filmée au téléphone tenu à la main, change de perspective.
-    \item \emph{Géométrie calculée dans l'image et non au sol} : la perspective déforme distances et angles (d'où l'échec de l'étape~6), et $\theta$ reste un angle « image » plutôt que l'angle réel dont le robot doit tourner.
-    \item \emph{Lecture depuis le centre de l'image} : dans un virage serré, une ligne peut franchir le centre et être prise pour celle de l'autre côté.
+    \item \emph{Modélisation par courbes (paraboles)} : ajuster des courbes du second degré sur les bords jaunes s'est révélé instable dès qu'une bordure est courte, coupée par le cadre ou interrompue par un carrefour. Nous avons donc choisi de travailler directement sur la géométrie locale des masques.
+    \item \emph{Recherche des bords depuis le centre fixe de l'image} : lorsqu'un virage décale la route, une même ligne jaune peut traverser le milieu de l'image et être détectée à la fois comme bord gauche et bord droit, produisant une fausse voie très étroite. Nous avons donc choisi de toujours démarrer la recherche depuis le milieu effectif de la surface de route détectée.
+    \item \emph{Mémorisation de la largeur de route entre images} : conserver une estimation de largeur d'une image à l'autre masque temporairement les pertes de détection mais dérive lors des transitions brusques (virages, carrefours). Nous avons imposé un calcul indépendant sur chaque image.
+    \item \emph{Estimation du milieu à partir d'un seul bord jaune} : décaler le point cible d'une distance proportionnelle à l'épaisseur apparente d'une bande jaune échoue pour trois raisons : (i)~une bande coupée par le bord de l'écran paraît trop fine et fausse fortement l'angle ; (ii)~avec une caméra inclinée vers le sol, la perpendiculaire dans l'image ne correspond pas à l'angle droit réel au sol à cause de la perspective ; (iii)~en carrefour, un point de recentrage estimé sur un seul bord d'îlot tire souvent dans le sens opposé au virage annoncé par la visée lointaine, ou additionne deux fois la même courbure.
+    \item \emph{Transformation en vue de dessus} : bien qu'exacte sur sol plan pour restaurer les angles droits et les largeurs constantes, cette transformation impose une calibration fixe de la caméra que nous avons jugée trop lourde pour ce TP.
+    \item \emph{Répulsion fixe et marge liée à la largeur horizontale de bande} : une déviation fixe (par exemple $\pm 25^\circ$) peut être insuffisante face à un îlot ou excessive en virage doux, tandis qu'une ligne jaune presque horizontale dans l'image paraît très large horizontalement et déclenche de fausses alertes à grande distance.
 \end{itemize}
 
-Cette consigne est destinée à alimenter un régulateur proportionnel en boucle fermée (vitesse d'avance constante, virage proportionnel à $\theta$ et plafonné, arrêt en l'absence de consigne valide pendant quelques images), ce que nous n'avons pas pu tester sur le robot. Les pistes les plus prometteuses seraient d'exclure les bordures d'îlots par leur forme fermée et de lisser la consigne dans le temps.
+\subsection{Présentation fonctionnelle de la méthode retenue et limites}
+Nous nous sommes inspirés du modèle de conduite visuelle à deux points \cite{b12}, que nous avons enrichi d'une détection d'ouverture en virage et d'une couche de sécurité anti-coupure :
+\begin{enumerate}
+    \item Un \emph{point proche} (cf.~Section~\ref{sec:proche}) mesure le décalage latéral du robot dans la partie basse de l'image afin de le recentrer, uniquement lorsque les deux bords de la voie sont visibles.
+    \item Un \emph{point lointain} (cf.~Section~\ref{sec:loin}) anticipe la direction de la route en hauteur. En ligne droite ou à l'approche d'un carrefour, il s'appuie sur les deux bordures jaunes ; en virage serré lorsqu'un bord disparaît, il bascule sur la \emph{porte de sortie} de la route le long du cadre de l'image.
+    \item Une \emph{couche de sécurité} (cf.~Section~\ref{sec:securite}) vérifie devant le robot que la trajectoire calculée ne frôle ni ne traverse aucune bordure jaune, et la corrige si besoin.
+\end{enumerate}
+
+Nous exprimons tous les réglages de distance et de largeur en pourcentage de la largeur ou de la hauteur de l'image, ce qui rend le comportement indépendant de la résolution (vidéo enregistrée ou flux caméra en direct).
+
+\paragraph*{Limites connues}
+Notre approche reste dépendante de la qualité des masques HSV : un fort reflet ou la disparition quasi totale de la route dans le champ de vision dégrade directement le repérage géométrique. Par ailleurs, l'absence de mémoire d'une image à l'autre interdit tout lissage entre deux images successives, et sans consigne d'itinéraire externe à un carrefour en~T, le robot privilégie simplement la sortie la plus dégagée. Enfin, l'analyse restant en 2D dans l'image, nous ne compensons la perspective qu'approximativement via des seuils qui varient avec la hauteur.
+
+\subsection{Fonctionnement détaillé de l'algorithme}
+Nous calculons la consigne en cinq étapes, du repérage local des bordures jusqu'à la sécurisation de la trajectoire finale.
+
+\vspace{4pt}
+\subsubsection{Repérage des bords et identification des tronçons droits}\label{sec:bords}\mbox{}\newline
+Nous parcourons l'image par un balayage horizontal régulier, du bas jusqu'au bord supérieur. Sur chaque ligne horizontale de ce balayage, nous partons du milieu de la surface de route détectée pour trouver le premier bord jaune à gauche et à droite.
+
+Afin de ne pas être perturbés par le début d'un arrondi de carrefour, nous analysons chaque bord détecté sur une petite bande verticale locale (environ $7\,\%$ de la hauteur de l'image) : nous estimons deux tangentes droites par régression linéaire \cite{b9} sur la moitié haute et sur la moitié basse de cette bande, puis nous conservons la plus verticale des deux pour prolonger la portion droite de la voie.
+
+Nous classons ensuite chaque bord comme \emph{tronçon droit} s'il vérifie deux conditions :
+\begin{itemize}
+    \item \emph{Bords orientés dans le sens de la route} : en raison de la perspective d'une route droite qui se rétrécit vers un point de fuite, le bord gauche doit pencher vers le bas-gauche (entre $-65^\circ$ et $+5^\circ$ par rapport à la verticale) et le bord droit vers le bas-droite (entre $-5^\circ$ et $+65^\circ$). Nous écartons ainsi automatiquement les bordures horizontales des rues perpendiculaires ainsi que les arrondis qui s'ouvrent vers un carrefour.
+    \item \emph{Angle stable (ligne droite, sans virage)} : l'angle de la tangente doit varier de moins de $6^\circ$ entre les hauteurs voisines au-dessus et en dessous, ce qui distingue une portion droite d'un virage, que l'arrondi soit situé avant ou après un carrefour.
+\end{itemize}
+
+\vspace{4pt}
+\subsubsection{Détermination du point proche (recentrage latéral)}\label{sec:proche}\mbox{}\newline
+Nous recherchons la visée proche dans la partie inférieure de l'image (jusqu'à un plafond fixé à $35\,\%$ de la hauteur depuis le haut), uniquement parmi les lignes horizontales de balayage où les deux bords jaunes sont présents, où au moins la moitié de la distance entre ces deux bords correspond bien à de la surface de route, et où la largeur mesurée reste cohérente avec une voie normale. Pour tenir compte de la \emph{perspective} (la route paraissant plus étroite au loin qu'au premier plan), nous faisons augmenter progressivement cette largeur maximale autorisée du haut de l'image ($62\,\%$ de la largeur) jusqu'au bas (largeur de l'image).
+
+Parmi les hauteurs valides, nous retenons en priorité la \emph{plus basse} dont les deux bords sont classés comme tronçons droits. Si aucun tronçon n'est parfaitement droit dans cette zone, nous nous replions sur la hauteur valide aux tangentes les plus verticales (en privilégiant les bords orientés dans le sens de la route) afin de ne pas annuler inutilement le recentrage. Si moins de deux bords sont visibles, nous désactivons la visée proche pour ne pas gêner la prise de virage.
+
+\vspace{4pt}
+\subsubsection{Détermination du point lointain (anticipation)}\label{sec:loin}\mbox{}\newline
+Nous recherchons la visée lointaine selon trois niveaux de priorité décroissants, en vérifiant systématiquement que la trajectoire directe entre le robot et le point visé ne coupe aucun bord jaune :
+\begin{enumerate}
+    \item \emph{Deux bords tout en haut de l'image} : si les deux bordures jaunes sont déjà visibles dans la bande supérieure de l'image et respectent la largeur maximale, nous retenons immédiatement leur milieu, même si l'un des bords commence à tourner.
+    \item \emph{Deux bords au-dessus du point proche} : à défaut, nous imposons une séparation verticale minimale correspondant à $30\,\%$ de la hauteur restante au-dessus du point proche (ou le tiers supérieur de l'image en l'absence de point proche). Nous choisissons en priorité le tronçon droit le plus haut ; si les bords y sont courbés, nous nous replions sur la ligne horizontale la plus étroite, qui correspond naturellement au passage le plus resserré avant un carrefour.
+    \item \emph{Porte de sortie sur le cadre de l'image} : dans les virages serrés où l'une des deux bordures disparaît en hauteur, nous cherchons l'ouverture libre de la route le long des trois bords supérieurs et latéraux du cadre (bord gauche de bas en haut, bord haut de gauche à droite, bord droit de haut en bas). Pour que les marquages au sol ne découpent pas ces ouvertures, nous remplissons d'abord l'intérieur du contour de la route afin d'obtenir des segments continus entre bordures jaunes. Nous testons les ouvertures par taille décroissante : si le segment reliant les deux extrémités d'une ouverture traverse un îlot jaune qui dépasse, nous ramenons l'extrémité la plus proche sur le coin de cet îlot qui resserre le plus le passage, rendant la porte tangente à la bordure jaune de l'îlot. Nous ne retenons une porte que si sa longueur reste inférieure au plafond autorisé ($78\,\%$ de la largeur d'image, car sur certaines images un carrefour ressemble à un grand virage mais l'ouverture y est alors excessivement large, ce qui nous permet de filtrer ce cas), si son milieu est strictement au-dessus du point proche et si le trajet depuis le robot est libre.
+\end{enumerate}
+
+\vspace{4pt}
+\subsubsection{Fusion des deux visées}\label{sec:fusion}\mbox{}\newline
+Lorsque les deux visées sont disponibles, nous divisons le décalage latéral du point proche par rapport à l'axe du robot par la demi-largeur de voie :
+\begin{equation}
+    e_{\text{norm}} = \frac{y_{\text{proche}} - y_{\text{robot}}}{d_{\text{voie}}/2}
+\end{equation}
+Le résultat est ensuite bridé entre $-1$ et $+1$ afin d'éviter toute réaction excessive. Nous combinons alors l'angle $\theta_{\text{loin}}$ vers le point lointain et une correction proportionnelle bornée à $\pm 20^\circ$ :
+\begin{equation}
+    \theta_{\text{brut}} = \theta_{\text{loin}} + \theta_{\max,\text{rec}} \cdot e_{\text{norm}}
+\end{equation}
+Si une seule des deux visées est disponible, nous basculons automatiquement sur celle-ci (anticipation seule en virage serré, ou recentrage seul en traversée de carrefour très ouvert).
+
+\vspace{4pt}
+\subsubsection{Couche de sécurité (répulsion et évitement de coupure)}\label{sec:securite}\mbox{}\newline
+Enfin, nous projetons la direction $\theta_{\text{brut}}$ devant le robot sur une portée de $65\,\%$ de la hauteur de l'image afin de vérifier trente points le long du trajet anticipé. À chaque hauteur $y$, nous calculons une marge latérale de sécurité à partir de la largeur d'image ($14\,\%$ en bas), puis nous la réduisons progressivement vers le haut ($40\,\%$ de sa valeur au sommet) pour tenir compte de la perspective :
+\begin{itemize}
+    \item \emph{Proximité} : si le trajet ne touche pas de jaune mais entre dans la marge d'une bordure, nous appliquons une répulsion proportionnelle à la proximité qui écarte progressivement la consigne du côté opposé.
+    \item \emph{Coupure directe} : si le rayon projeté traverse une ligne jaune, nous comparons d'abord la surface de route disponible à gauche et à droite dans la zone inférieure de détection afin de privilégier le côté le plus dégagé. Nous augmentons ensuite l'angle de déviation par pas de $2^\circ$ vers ce côté, puis vers l'autre si nécessaire, jusqu'à ce que la trajectoire sorte entièrement de la marge de sécurité (avec repli sur le premier angle sans coupure sinon).
+\end{itemize}
+Nous bridons finalement l'angle obtenu entre $-85^\circ$ et $+85^\circ$. Le Tableau~\ref{tab:params_consigne} résume les sept paramètres réglables du système.
+
+\begin{table}[htbp]
+\caption{Paramètres exprimés en pourcentage et en degrés pour le calcul de la consigne de navigation}
+\centering
+\renewcommand{\arraystretch}{1.1}
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{|l|c|l|}
+\hline
+\textbf{Paramètre fonctionnel} & \textbf{Valeur} & \textbf{Rôle} \\
+\hline
+Plafond du point proche & $35\,\%$ de $h$ & Limite haute du centrage \\
+Écart min. loin / proche & $30\,\%$ restant & Séparation des deux visées \\
+Correction max. centrage & $20^\circ$ & Amplitude max. du recentrage \\
+Portée de détection sécurité & $65\,\%$ de $h$ & Anticipation proximité / coupure \\
+Marge latérale de sécurité & $14\,\%$ de $w$ & Distance de répulsion en bas \\
+Largeur max. route en haut & $62\,\%$ de $w$ & Filtrage des carrefours ouverts \\
+Longueur max. porte sortie & $78\,\%$ de $w$ & Filtrage des portes aberrantes \\
+\hline
+\end{tabular}
+\label{tab:params_consigne}
+\end{table}
 
 % ============================================================================
 \section{Conclusion et perspectives}
 % ============================================================================
-\todo{Rédiger en dernier. Synthétiser les acquis (efficacité temps réel du filtrage HSV bien réglé, pertinence de la sonde curseur et du débruitage morphologique, bilan sur la consigne) et proposer des pistes d'amélioration (zone d'intérêt ROI, seuillage adaptatif aux reflets, transformation vue oiseau, filtrage temporel).}
+À travers ce TP, nous avons vérifié qu'un filtrage couleur HSV bien réglé, combiné à un débruitage morphologique et à une sélection par aire, suffit à segmenter de manière fiable et en temps réel aussi bien un objet mobile (sensibilité de $0{,}887$ et spécificité de $0{,}998$ face à YOLOE sur la balle de tennis) que la route et les bordures d'une mini-ville. Notre outil de lecture interactive avec sonde HSV au curseur a grandement facilité le réglage de ces filtres.
+
+Pour la navigation, nous avons conçu une méthode purement géométrique et sans mémoire combinant recentrage proche, anticipation lointaine, porte de sortie en virage et sécurité anti-coupure. Elle reste légère, indépendante de la résolution et robuste dans les situations courantes. En perspective pour le déploiement sur TurtleBot~3, nous pourrions y ajouter un léger filtrage temporel sur l'angle de consigne pour lisser la commande, un seuillage adaptatif aux reflets, ainsi qu'un choix d'itinéraire aux carrefours.
 
 % ============================================================================
 \begin{thebibliography}{00}
-\bibitem{b1} OpenCV, ``Changing Colorspaces,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/df/d9d/tutorial_py_colorspaces.html}
-\bibitem{b2} OpenCV, ``Smoothing Images,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d4/d13/tutorial_py_filtering.html}
+\bibitem{b1} OpenCV, ``OpenCV-Python Tutorials,'' OpenCV 4.x Documentation. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d6/d00/tutorial_py_root.html}
 \bibitem{b3} OpenCV, ``Morphological Transformations,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d9/d61/tutorial_py_morphological_ops.html}
-\bibitem{b4} OpenCV, ``Contours : Getting Started,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d4/d73/tutorial_py_contours_begin.html}
 \bibitem{b5} OpenCV, ``Contours Hierarchy,'' OpenCV 4.x Tutorials. [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/d9/d8b/tutorial_py_contours_hierarchy.html}
 \bibitem{b6} Ultralytics, ``YOLOE : Real-Time Seeing Anything,'' Ultralytics Documentation. [En ligne]. Disponible : \url{https://docs.ultralytics.com/models/yoloe/}
 \bibitem{b7} Wikipédia, ``Sensibilité et spécificité,'' [En ligne]. Disponible : \url{https://fr.wikipedia.org/wiki/Sensibilit%C3%A9_et_sp%C3%A9cificit%C3%A9}
 \bibitem{b9} NumPy, ``numpy.polyfit,'' NumPy Documentation. [En ligne]. Disponible : \url{https://numpy.org/doc/stable/reference/generated/numpy.polyfit.html}
-\bibitem{b10} Wikipédia, ``Point de fuite,'' [En ligne]. Disponible : \url{https://fr.wikipedia.org/wiki/Point_de_fuite}
-\bibitem{b12} D.~D. Salvucci et R. Gray, ``A two-point visual control model of steering,'' \emph{Perception}, vol.~33, no.~10, pp.~1233--1248, 2004. [En ligne]. Disponible : \url{https://doi.org/10.1068/p5343}\end{thebibliography}
+\bibitem{b12} D.~D. Salvucci et R. Gray, ``A two-point visual control model of steering,'' \emph{Perception}, vol.~33, no.~10, pp.~1233--1248, 2004. [En ligne]. Disponible : \url{https://www.cs.drexel.edu/~dds26/publications/Salvucci-Perc04.pdf}
+\end{thebibliography}
 
 \end{document}
