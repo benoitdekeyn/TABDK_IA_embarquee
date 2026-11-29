@@ -21,91 +21,23 @@ def _centre_route_sur_ligne(masque_route, px_y, w):
     return int((cols_route[0] + cols_route[-1]) // 2)
 
 
-def _mesurer_bande_gauche(ligne_pixels, x_ref):
-    """
-    Retourne `(bord_interieur_gauche, largeur_bande_gauche, coupee_bord_ecran)` à gauche de `x_ref`,
-    ou `(None, None, False)` si aucune bande n'est trouvée.
-    `coupee_bord_ecran` vaut True si la bande touche le bord gauche de l'image (`x == 0`).
-    """
+def _bord_gauche(ligne_pixels, x_ref):
+    """Retourne la colonne du bord intérieur gauche de la ligne jaune à gauche de `x_ref`, ou `None`."""
     cols = np.flatnonzero(ligne_pixels[:x_ref])
-    if cols.size == 0:
-        return None, None, False
-    bord_int = int(cols[-1])
-    zeros = np.flatnonzero(ligne_pixels[:bord_int] == 0)
-    if zeros.size == 0:
-        return bord_int, bord_int + 1, True
-    bord_ext = int(zeros[-1]) + 1
-    return bord_int, bord_int - bord_ext + 1, False
+    return int(cols[-1]) if cols.size else None
 
 
-def _mesurer_bande_droite(ligne_pixels, x_ref):
-    """
-    Retourne `(bord_interieur_droit, largeur_bande_droite, coupee_bord_ecran)` à droite de `x_ref`,
-    ou `(None, None, False)` si aucune bande n'est trouvée.
-    `coupee_bord_ecran` vaut True si la bande touche le bord droit de l'image (`x == w - 1`).
-    """
-    w = ligne_pixels.size
+def _bord_droit(ligne_pixels, x_ref):
+    """Retourne la colonne du bord intérieur droit de la ligne jaune à droite de `x_ref`, ou `None`."""
     cols = np.flatnonzero(ligne_pixels[x_ref:])
-    if cols.size == 0:
-        return None, None, False
-    bord_int = x_ref + int(cols[0])
-    zeros = np.flatnonzero(ligne_pixels[bord_int:] == 0)
-    if zeros.size == 0:
-        return bord_int, w - bord_int, True
-    bord_ext = bord_int + int(zeros[0]) - 1
-    return bord_int, bord_ext - bord_int + 1, False
+    return x_ref + int(cols[0]) if cols.size else None
 
 
-def _mesurer_epaisseur_normale(masque_lignes, px_bord, px_y, nx, ny, max_dist=150):
+def _construire_info_bord(px_y, ys, bords, demi_longueur_tangente=28):
     """
-    Mesure directement l'épaisseur perpendiculaire réelle `e_perp` de la bande jaune en avançant
-    pixel par pixel le long de `-n` (perpendiculairement à la tangente locale, vers l'extérieur
-    de la route) à partir de `(px_bord, px_y)`.
-
-    Retourne `(e_perp, coupee_bord_ecran, p_int_px, p_ext_px)`.
-    """
-    h, w = masque_lignes.shape[:2]
-    debut = None
-    fin = None
-    coupee = False
-
-    for step in range(max_dist):
-        xf = px_bord - step * nx
-        yf = px_y - step * ny
-        xi = int(round(xf))
-        yi = int(round(yf))
-        if xi < 0 or xi >= w or yi < 0 or yi >= h:
-            coupee = True
-            fin = step
-            break
-        if masque_lignes[yi, xi] > 0:
-            if debut is None:
-                debut = step
-        else:
-            if debut is not None:
-                fin = step
-                break
-            if step > 3:
-                return 0.0, False, None, None
-
-    if debut is None or fin is None or fin <= debut:
-        return 0.0, coupee, None, None
-
-    e_perp = float(fin - debut)
-    p_int = (int(round(px_bord - debut * nx)), int(round(px_y - debut * ny)))
-    p_ext = (int(round(px_bord - fin * nx)), int(round(px_y - fin * ny)))
-    return e_perp, coupee, p_int, p_ext
-
-
-def _construire_info_bande(masque_lignes, px_y, ys, bords, cote, demi_longueur_tangente=28):
-    """
-    Sur la bande verticale autour de `px_y` (~5 à 10 % de la hauteur d'image), calcule
-    2 tangentes locales :
-    - celle de la moitié haute (`y <= px_y`)
-    - celle de la moitié basse (`y >= px_y`)
-    Retient la plus verticale des deux (`|dx/dy|` minimal) pour prolonger la portion droite
-    de la route et éviter de dériver dans les arrondis de carrefour.
-    Évalue le point de bord prolongé `px_bord` sur cette tangente à `y = px_y`.
+    Sur la bande verticale autour de `px_y`, ajuste 2 tangentes locales (moitié haute et
+    moitié basse), retient la plus verticale (`|dx/dy|` minimal) pour prolonger la portion
+    droite de la route, et évalue le point de bord prolongé `px` à `y = px_y`.
     """
     ys_arr = np.asarray(ys, dtype=float)
     bords_arr = np.asarray(bords, dtype=float)
@@ -118,7 +50,6 @@ def _construire_info_bande(masque_lignes, px_y, ys, bords, cote, demi_longueur_t
             candidats.append((float(a), float(b)))
 
     if candidats:
-        # Tangente la plus verticale = celle dont |dx/dy| est minimal
         pente, ordonnee = min(candidats, key=lambda ab: abs(ab[0]))
         px_bord = pente * px_y + ordonnee
     elif ys_arr.size >= 2 and (ys_arr.max() - ys_arr.min()) > 0:
@@ -135,14 +66,6 @@ def _construire_info_bande(masque_lignes, px_y, ys, bords, cote, demi_longueur_t
 
     norme = float(np.hypot(1.0, pente))
     tx, ty = pente / norme, 1.0 / norme  # tangente unitaire vers le bas
-    if cote == "gauche":
-        nx, ny = 1.0 / norme, -pente / norme   # normale vers la droite (intérieur route)
-    else:
-        nx, ny = -1.0 / norme, pente / norme   # normale vers la gauche (intérieur route)
-
-    e_perp, coupee, p_int, p_ext = _mesurer_epaisseur_normale(masque_lignes, px_bord, px_y, nx, ny)
-    angle_deg = float(np.degrees(np.arctan(pente)))
-
     tang_p1 = (
         int(round(px_bord - demi_longueur_tangente * tx)),
         int(round(px_y - demi_longueur_tangente * ty)),
@@ -154,26 +77,17 @@ def _construire_info_bande(masque_lignes, px_y, ys, bords, cote, demi_longueur_t
 
     return {
         "px": px_bord,
-        "e_perp": e_perp,
-        "pente": pente,
-        "nx": nx,
-        "ny": ny,
-        "angle_deg": angle_deg,
-        "coupee": coupee,
+        "angle_deg": float(np.degrees(np.arctan(pente))),
         "tangente_p1": tang_p1,
         "tangente_p2": tang_p2,
-        "epaisseur_p1": p_int,
-        "epaisseur_p2": p_ext,
     }
 
 
 def _lire_bords_masque(masque_lignes, px_y, demi_bande, masque_route=None):
     """
-    Lit les bords intérieurs des bandes jaunes gauche et droite sur `[px_y - demi_bande, px_y + demi_bande]`,
-    en partant du milieu de la route, puis calcule pour chaque bord sa tangente locale, sa normale
-    vers la route et son épaisseur perpendiculaire réelle `e_perp`.
-
-    Retourne `(info_gauche, info_droite)` où chaque info est un dict ou `None`.
+    Lit les bords intérieurs gauche et droit sur `[px_y - demi_bande, px_y + demi_bande]`
+    en partant du milieu de la route, et calcule pour chaque bord sa tangente locale.
+    Retourne `(info_gauche, info_droite)` où chaque élément est un dict ou `None`.
     """
     h, w = masque_lignes.shape[:2]
     y_debut, y_fin = max(0, px_y - demi_bande), min(h, px_y + demi_bande + 1)
@@ -186,28 +100,19 @@ def _lire_bords_masque(masque_lignes, px_y, demi_bande, masque_route=None):
         if ligne[x_ref] > 0:
             continue
 
-        bg, _, _ = _mesurer_bande_gauche(ligne, x_ref)
+        bg = _bord_gauche(ligne, x_ref)
         if bg is not None:
             ys_g.append(y)
             bords_g.append(bg)
 
-        bd, _, _ = _mesurer_bande_droite(ligne, x_ref)
+        bd = _bord_droit(ligne, x_ref)
         if bd is not None:
             ys_d.append(y)
             bords_d.append(bd)
 
     nb_min = (y_fin - y_debut) / 2.0
-    info_g = (
-        _construire_info_bande(masque_lignes, px_y, ys_g, bords_g, "gauche")
-        if len(bords_g) >= nb_min
-        else None
-    )
-    info_d = (
-        _construire_info_bande(masque_lignes, px_y, ys_d, bords_d, "droite")
-        if len(bords_d) >= nb_min
-        else None
-    )
-
+    info_g = _construire_info_bord(px_y, ys_g, bords_g) if len(bords_g) >= nb_min else None
+    info_d = _construire_info_bord(px_y, ys_d, bords_d) if len(bords_d) >= nb_min else None
     return info_g, info_d
 
 
@@ -232,84 +137,38 @@ def _trajet_coupe_ligne(masque_lignes, p1_px, p2_px, nb_echantillons=40):
     return bool(np.any(masque_lignes[ys_i, xs_i] > 0))
 
 
-def _direction_sur_ligne(
-    px_y,
-    info_g,
-    info_d,
-    ratio_demi_voie_bande,
-    masque_route,
-    part_route_min,
-    h,
-    w,
-):
-    """
-    Calcule le point cible à partir de la ligne `px_y` (sans aucune mémoire inter-frame) :
-    1. `"2 lignes"`    : cible = milieu horizontal des deux bords (même si un bord touche l'écran).
-    2. `"bord gauche"` : si la bande n'est pas tronquée par le bord de l'écran, cible décalée de
-       `ratio_demi_voie_bande * e_perp` selon la normale à la bande vers l'intérieur de la route.
-    3. `"bord droit"`  : idem depuis le bord droit.
-    """
-    px_gauche = info_g["px"] if info_g is not None else None
-    px_droit = info_d["px"] if info_d is not None else None
-    px_cible_y = float(px_y)
-
-    if px_gauche is not None and px_droit is not None:
-        mode = "2 lignes"
-        px_cible_x = (px_gauche + px_droit) / 2.0
-        demi_voie = (px_droit - px_gauche) / 2.0
-    elif info_g is not None and not info_g["coupee"] and info_g["e_perp"] > 0:
-        mode = "bord gauche (tangente)"
-        demi_voie = ratio_demi_voie_bande * info_g["e_perp"]
-        if abs(info_g["angle_deg"]) > 50.0:
-            px_cible_x = px_gauche + demi_voie * info_g["nx"]
-            px_cible_y = px_y + demi_voie * info_g["ny"]
-        else:
-            px_cible_x = px_gauche + demi_voie
-    elif info_d is not None and not info_d["coupee"] and info_d["e_perp"] > 0:
-        mode = "bord droit (tangente)"
-        demi_voie = ratio_demi_voie_bande * info_d["e_perp"]
-        if abs(info_d["angle_deg"]) > 50.0:
-            px_cible_x = px_droit + demi_voie * info_d["nx"]
-            px_cible_y = px_y + demi_voie * info_d["ny"]
-        else:
-            px_cible_x = px_droit - demi_voie
-    else:
+def _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w):
+    """Calcule le point cible au milieu horizontal des deux bords jaunes sur la ligne `px_y`."""
+    px_gauche = info_g["px"]
+    px_droit = info_d["px"]
+    demi_voie = (px_droit - px_gauche) / 2.0
+    if demi_voie <= 0 or not (0 <= px_y < h - 5):
+        return None
+    if not _est_route_segment(masque_route, (px_gauche, px_y), (px_droit, px_y), part_route_min):
         return None
 
-    # La cible doit rester au-dessus du robot et dans une zone majoritairement sur la route
-    if not (0.0 <= px_cible_y < h - 5):
-        return None
-
-    if mode == "2 lignes":
-        if not _est_route_segment(masque_route, (px_gauche, px_y), (px_droit, px_y), part_route_min):
-            return None
-    else:
-        px_bord = px_gauche if info_g is not None and mode.startswith("bord gauche") else px_droit
-        if not _est_route_segment(masque_route, (px_bord, px_y), (px_cible_x, px_cible_y), part_route_min):
-            return None
-
+    px_cible_x = (px_gauche + px_droit) / 2.0
     # Passage pixels -> repère (O = coin bas-droit, X vers le haut, Y vers la gauche)
-    x_bord = float((h - 1) - px_y)
-    x_visee = float((h - 1) - px_cible_y)
+    x_visee = float((h - 1) - px_y)
     y_robot = (w - 1) / 2.0
     y_cible = (w - 1) - px_cible_x
-    y_gauche = (w - 1) - px_gauche if px_gauche is not None else None
-    y_droite = (w - 1) - px_droit if px_droit is not None else None
+    y_gauche = (w - 1) - px_gauche
+    y_droite = (w - 1) - px_droit
     ecart = y_cible - y_robot
 
     return {
-        "mode": mode,
+        "mode": "2 lignes",
         "hauteur_visee": px_y / (h - 1),
-        "px_cible": (int(round(px_cible_x)), int(round(px_cible_y))),
+        "px_cible": (int(round(px_cible_x)), int(px_y)),
         "angle_deg": float(np.degrees(np.arctan2(ecart, x_visee))),
         "ecart_lateral_px": float(ecart),
         "cible": (x_visee, float(y_cible)),
-        "bord_gauche": (x_bord, float(y_gauche)) if y_gauche is not None else None,
-        "bord_droit": (x_bord, float(y_droite)) if y_droite is not None else None,
-        "distance_gauche": float(np.hypot(x_bord - x_visee, y_gauche - y_cible)) if y_gauche is not None else None,
-        "distance_droite": float(np.hypot(x_bord - x_visee, y_cible - y_droite)) if y_droite is not None else None,
+        "bord_gauche": (x_visee, float(y_gauche)),
+        "bord_droit": (x_visee, float(y_droite)),
+        "distance_gauche": float(demi_voie),
+        "distance_droite": float(demi_voie),
         "demi_voie_px": float(demi_voie),
-        "bandes_mesurees": [b for b in (info_g, info_d) if b is not None],
+        "bandes_mesurees": [info_g, info_d],
     }
 
 
@@ -323,12 +182,9 @@ def _calculer_repulsion(
     gain_repulsion_deg,
 ):
     """
-    Vérifie la projection du trajet `robot -> bout` (au-delà de la flèche affichée) vis-à-vis
-    des lignes jaunes :
-    - Coupure directe (le segment touche `masque_lignes`) : forte répulsion (`gain_repulsion_deg`)
-      vers le côté de la route disponible.
-    - Proximité : marge latérale proportionnelle à la hauteur `y` (plus petite en pixels en haut
-      de l'écran qu'en bas, pour compenser la perspective : `marge = marge_bas * (0.4 + 0.6 * y_rel)`).
+    Vérifie la projection du trajet `robot -> bout` vis-à-vis des lignes jaunes :
+    - Coupure directe (`masque_lignes > 0`) : forte répulsion (`gain_repulsion_deg`) vers le centre.
+    - Proximité : marge latérale proportionnelle à la hauteur `y` (`marge_bas * (0.4 + 0.6 * y_rel)`).
 
     Retourne `(repulsion_deg, coupure_detectee, info_repulsion)`.
     """
@@ -352,7 +208,6 @@ def _calculer_repulsion(
         # Cas 1 (prioritaire / grave) : coupure directe d'une ligne jaune
         if ligne[px_x] > 0:
             x_route = _centre_route_sur_ligne(masque_route, px_y, w)
-            # Repousser vers le centre de la route (+ = gauche, - = droite)
             sens = 1.0 if x_route < px_x else -1.0
             rep = sens * gain_repulsion_deg
             if not coupure or abs(rep) > abs(meilleure_repulsion):
@@ -372,11 +227,10 @@ def _calculer_repulsion(
         y_rel = px_y / max(1, h - 1)
         marge = marge_repulsion_px * (0.4 + 0.6 * y_rel)
 
-        bg, lg, _ = _mesurer_bande_gauche(ligne, px_x)
-        if bg is not None and lg > 0:
+        bg = _bord_gauche(ligne, px_x)
+        if bg is not None:
             dist_g = px_x - bg
             if dist_g < marge:
-                # Trop près du bord gauche -> repousser vers la droite (négatif)
                 rep = -((1.0 - dist_g / marge) * gain_repulsion_deg * 0.7)
                 if abs(rep) > abs(meilleure_repulsion):
                     meilleure_repulsion = rep
@@ -386,11 +240,10 @@ def _calculer_repulsion(
                         "coupure": False,
                     }
 
-        bd, ld, _ = _mesurer_bande_droite(ligne, px_x)
-        if bd is not None and ld > 0:
+        bd = _bord_droit(ligne, px_x)
+        if bd is not None:
             dist_d = bd - px_x
             if dist_d < marge:
-                # Trop près du bord droit -> repousser vers la gauche (positif)
                 rep = +((1.0 - dist_d / marge) * gain_repulsion_deg * 0.7)
                 if abs(rep) > abs(meilleure_repulsion):
                     meilleure_repulsion = rep
@@ -401,28 +254,6 @@ def _calculer_repulsion(
                     }
 
     return float(meilleure_repulsion), coupure, info_repulsion
-
-
-def _estimer_ratio_frame(lectures, ratio_defaut, ratio_min=6.0, ratio_max=15.0):
-    """
-    Calibration 100 % sur la frame courante (aucune mémoire inter-frame) :
-    si au moins une ligne de la frame voit les 2 bords jaunes avec une bande entière
-    (non tronquée par le bord de l'écran), estime le ratio réel `demi_voie / e_perp`
-    par la médiane sur ces lignes ; sinon retourne `ratio_defaut`.
-    """
-    ratios = []
-    for _, info_g, info_d in lectures:
-        if info_g is None or info_d is None:
-            continue
-        demi_voie = (info_d["px"] - info_g["px"]) / 2.0
-        if demi_voie <= 0:
-            continue
-        for info in (info_g, info_d):
-            if not info["coupee"] and info["e_perp"] > 0:
-                ratios.append(demi_voie / info["e_perp"])
-    if not ratios:
-        return ratio_defaut
-    return float(np.clip(np.median(ratios), ratio_min, ratio_max))
 
 
 def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
@@ -437,7 +268,6 @@ def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
     for _ in range(max_iter):
         xs_s = np.clip(np.round(np.linspace(ax, bx, 60)).astype(int), 0, w - 1)
         ys_s = np.clip(np.round(np.linspace(ay, by, 60)).astype(int), 0, h - 1)
-        # Ignorer les 3 pixels d'extrémité qui touchent déjà le bord jaune en A ou B
         touches = np.flatnonzero(masque_lignes[ys_s[3:-3], xs_s[3:-3]] > 0)
         if touches.size == 0:
             break
@@ -445,7 +275,6 @@ def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
         if labels is None:
             _, labels = cv.connectedComponents(masque_lignes)
 
-        # Composante connexe de l'îlot jaune traversé
         idx_t = int(touches[touches.size // 2]) + 3
         label_ilot = int(labels[ys_s[idx_t], xs_s[idx_t]])
         if label_ilot == 0:
@@ -453,7 +282,6 @@ def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
 
         iy, ix = np.nonzero(labels == label_ilot)
         abx, aby = bx - ax, by - ay
-        # Côté ouvert (vers le périmètre) = cross < 0
         cross = abx * (iy - ay) - aby * (ix - ax)
         masque_saillant = cross < 0
         if not np.any(masque_saillant):
@@ -463,7 +291,6 @@ def _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by, max_iter=3):
         px_sommet = float(ix[masque_saillant][idx_min])
         py_sommet = float(iy[masque_saillant][idx_min])
 
-        # Remplacer la borne (A ou B) la plus proche du sommet de l'îlot
         if np.hypot(px_sommet - ax, py_sommet - ay) < np.hypot(px_sommet - bx, py_sommet - by):
             ax, ay = px_sommet, py_sommet
         else:
@@ -481,7 +308,6 @@ def _visee_porte_sortie(
     px_y_max=None,
     largeur_porte_max_px=1000.0,
     largeur_route_max_haut_px=800.0,
-    largeur_route_max_bas_px=1250.0,
     marge_bord=4,
     min_ouverture_px=30,
 ):
@@ -491,8 +317,7 @@ def _visee_porte_sortie(
     - comble les trous intérieurs de `masque_route` et les encoches sans jaune sur le périmètre 1D,
     - teste les ouvertures par ordre décroissant de taille, rabat sur les îlots jaunes qui dépassent,
     - applique la limite `largeur_porte_max_px` (et `largeur_route_max_haut/bas` si horizontale),
-    - exige que le segment `robot -> cible` ne traverse pas de ligne jaune (évite les sorties
-      situées derrière un îlot central).
+    - interdit toute cible sous `px_y_max` (point orange) ou dont le trajet coupe une ligne jaune.
     """
     if masque_route is not None:
         masque_plein = np.zeros((h, w), dtype=np.uint8)
@@ -504,13 +329,10 @@ def _visee_porte_sortie(
         masque_libre = masque_lignes == 0
 
     m = min(marge_bord, h // 4, w // 4)
-    # 1. Bord gauche (bas -> haut)
     ys_g = np.arange(h - 1 - m, m - 1, -1)
     xs_g = np.full_like(ys_g, m)
-    # 2. Bord haut (gauche -> droite)
     xs_h = np.arange(m, w - m)
     ys_h = np.full_like(xs_h, m)
-    # 3. Bord droit (haut -> bas)
     ys_d = np.arange(m, h - m)
     xs_d = np.full_like(ys_d, w - 1 - m)
 
@@ -535,7 +357,6 @@ def _visee_porte_sortie(
     fins = np.flatnonzero(transitions == -1)
     longueurs = fins - debuts
 
-    # Tester les ouvertures de la plus grande à la plus petite
     for idx in np.argsort(longueurs)[::-1]:
         if longueurs[idx] < min_ouverture_px:
             break
@@ -544,7 +365,6 @@ def _visee_porte_sortie(
         ax, ay = float(xs[i0]), float(ys[i0])
         bx, by = float(xs[i1]), float(ys[i1])
 
-        # Resserrer la porte sur les coins d'îlots jaunes qui dépassent dans l'ouverture
         ax, ay, bx, by = _rabattre_porte_sur_ilot(masque_lignes, ax, ay, bx, by)
 
         px_cible_x = (ax + bx) / 2.0
@@ -558,15 +378,13 @@ def _visee_porte_sortie(
         if largeur_porte > largeur_porte_max_px:
             continue
 
-        # Si la porte est horizontale, appliquer aussi la limite de largeur de route à cette hauteur
         if abs(ay - by) <= 20.0:
             y_rel = px_cible_y / (h - 1)
-            larg_max = largeur_route_max_haut_px + y_rel * (largeur_route_max_bas_px - largeur_route_max_haut_px)
+            larg_max = largeur_route_max_haut_px + y_rel * (w - largeur_route_max_haut_px)
             if largeur_porte > larg_max:
                 continue
 
         px_cible = (int(round(px_cible_x)), int(round(px_cible_y)))
-        # Rejeter toute porte située derrière une ligne jaune / un îlot central
         if _trajet_coupe_ligne(masque_lignes, robot_px, px_cible):
             continue
 
@@ -600,10 +418,8 @@ def _visee_porte_sortie(
 def _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg, pas_voisins=2):
     """
     Pour chaque bord détecté (gauche et droit) dans `lectures`, calcule sa courbure locale
-    `|angle(i + pas) - angle(i - pas)|` (en deg) et renseigne :
-    - `info["courbure_deg"]`
-    - `info["est_droit"]` : True si la tangente est stable (`courbure <= seuil_courbure_deg`)
-      ET dans le sens convergent d'une route droite (ni plat horizontal, ni évasement).
+    `|angle(i + pas) - angle(i - pas)|` (en deg) et renseigne `bon_sens` et `est_droit`
+    (tangente stable et orientée dans le sens convergent d'une route droite).
     """
     n = len(lectures)
     for idx_cote, est_gauche in ((1, True), (2, False)):
@@ -619,7 +435,6 @@ def _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg,
                 else (-5.0 <= ang <= angle_bord_droit_max)
             )
 
-            # Voisin en dessous (i_bas < i) et au-dessus (i_haut > i)
             i_bas = max(0, i - pas_voisins)
             i_haut = min(n - 1, i + pas_voisins)
             info_bas = lectures[i_bas][idx_cote] if i_bas != i else None
@@ -634,7 +449,6 @@ def _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg,
             else:
                 courbure = 999.0
 
-            info["courbure_deg"] = float(courbure)
             info["bon_sens"] = bon_sens
             info["est_droit"] = bool(bon_sens and courbure <= seuil_courbure_deg)
 
@@ -648,7 +462,6 @@ def calculer_vecteur_direction(
     pas_px=10,
     demi_bande=25,
     part_route_min=0.5,
-    ratio_demi_voie_bande=10.5,
     gain_lateral_deg=20.0,
     marge_repulsion_px=180.0,
     gain_repulsion_deg=25.0,
@@ -656,21 +469,19 @@ def calculer_vecteur_direction(
     angle_bord_droit_max=65.0,
     seuil_courbure_deg=6.0,
     largeur_route_max_haut_px=800.0,
-    largeur_route_max_bas_px=1250.0,
     largeur_porte_max_px=1000.0,
     angle_max_deg=85.0,
 ):
     """
     Calcule la consigne de direction 100 % sur la frame courante (aucune mémoire inter-frame) :
-    - Classe chaque bord détecté comme `est_droit` (courbure locale <= `seuil_courbure_deg`
-      ET orienté dans le sens convergent de la route).
     - Visée PROCHE (orange, dans `[hauteur_haut, hauteur_bas]`) :
-      ligne 2-bords `est_droit` la PLUS BASSE (repli sur courbure minimale si bords convergents).
-    - Visée LOINTAINE (rouge), symétrique vers le haut :
-      1. `2 lignes (droit)` : ligne 2-bords `est_droit` la PLUS HAUTE (au moins `marge_haut_loin`
-         de la hauteur restante au-dessus du proche, trajet libre sans couper de jaune) ;
-      2. `porte sortie` : milieu de la plus grande ouverture sur le périmètre de la frame
-         (rabattue sur les coins d'îlots, largeur plafonnée uniquement si horizontale).
+      ligne 2-bords `est_droit` la plus basse (repli sur les tangentes les plus verticales).
+    - Visée LOINTAINE (rouge) par ordre de priorité (trajet libre sans couper de jaune) :
+      1. `2 lignes (haut)` : 2 bords jaunes tout en haut de la frame (`px_y <= 20`) ;
+      2. `2 lignes (droit)` / `2 lignes (resserree)` : au moins `marge_haut_loin` (30 %)
+         de la hauteur restante au-dessus du proche (ou `<= 30 %` si proche absent) ;
+      3. `porte sortie` : plus grande ouverture de route sur le périmètre au-dessus du proche,
+         rabattue sur les coins d'îlots et plafonnée à `largeur_porte_max_px`.
     - Répulsion de sécurité : corrige la consigne si la projection coupe ou frôle une ligne jaune.
 
     Retourne `None` si aucune visée n'est possible, sinon le dict `consigne`.
@@ -692,35 +503,31 @@ def calculer_vecteur_direction(
         for px_y in ys_scan
     ]
     _marquer_segments_droits(lectures, angle_bord_droit_max, seuil_courbure_deg)
-    ratio_effectif = _estimer_ratio_frame(lectures, ratio_demi_voie_bande)
 
     def _largeur_valide(visee):
-        """Vrai si la largeur mesurée (2 * demi_voie_px) ne dépasse pas le max autorisé à cette hauteur."""
         if visee is None:
             return False
         y_rel = visee["hauteur_visee"]
-        larg_max = largeur_route_max_haut_px + y_rel * (largeur_route_max_bas_px - largeur_route_max_haut_px)
+        larg_max = largeur_route_max_haut_px + y_rel * (w - largeur_route_max_haut_px)
         return (2.0 * visee["demi_voie_px"]) <= larg_max
 
-    # 2. Visée PROCHE (orange) : ligne 2-bords `est_droit` la PLUS BASSE dans [35 %, 95 %]
-    #    (repli sur la ligne 2-bords valide aux tangentes les plus verticales si aucun tronçon
-    #    parfaitement droit n'est trouvé dans cette zone)
+    # 2. Visée PROCHE (orange) : ligne 2-bords `est_droit` la plus basse dans [35 %, 95 %]
     proche = None
     repli_proche = None
     meilleur_score_repli = None
     for px_y, info_g, info_d in lectures:
         if px_y < px_y_haut_proche or info_g is None or info_d is None:
             continue
-        v = _direction_sur_ligne(
-            px_y, info_g, info_d, ratio_effectif, masque_route, part_route_min, h, w
-        )
+        v = _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w)
         if not _largeur_valide(v):
             continue
         if info_g["est_droit"] and info_d["est_droit"]:
             proche = v
             break
-        # Préférer un repli dans le bon sens convergent, puis l'angle max le plus vertical
-        score = (0 if (info_g["bon_sens"] and info_d["bon_sens"]) else 1, max(abs(info_g["angle_deg"]), abs(info_d["angle_deg"])))
+        score = (
+            0 if (info_g["bon_sens"] and info_d["bon_sens"]) else 1,
+            max(abs(info_g["angle_deg"]), abs(info_d["angle_deg"])),
+        )
         if meilleur_score_repli is None or score < meilleur_score_repli:
             meilleur_score_repli = score
             repli_proche = v
@@ -728,30 +535,21 @@ def calculer_vecteur_direction(
         proche = repli_proche
 
     # 3. Visée LOINTAINE (rouge) :
-    #    Priorité 1 : 2 bords jaunes tout en haut de l'écran (<= 20 px), sous la limite de largeur
-    #    et trajet libre sans couper de jaune
+    #    Priorité 1 : 2 bords jaunes tout en haut de l'écran (<= 20 px)
     loin = None
     for px_y, info_g, info_d in reversed(lectures):
         if px_y > 20:
             break
         if info_g is not None and info_d is not None:
-            v = _direction_sur_ligne(
-                px_y, info_g, info_d, ratio_effectif, masque_route, part_route_min, h, w
-            )
+            v = _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w)
             if _largeur_valide(v) and not _trajet_coupe_ligne(masque_lignes, robot_px, v["px_cible"]):
                 v["mode"] = "2 lignes (haut)"
                 loin = v
                 break
 
-    #    Priorité 2 : 2 bords jaunes au-dessus du proche (trajet libre + largeur valide),
-    #    sans jamais annuler la consigne rouge à cause d'un arrondi :
-    #    - si une ligne `est_droit` existe au-dessus du proche, on prend la plus haute ;
-    #    - sinon on prend la ligne 2-bords la plus resserrée (même dans un arrondi).
+    #    Priorité 2 : 2 bords jaunes au-dessus du proche (droit le plus haut, sinon plus resserré)
     if loin is None:
-        if proche is not None:
-            y_max_loin = proche["hauteur_visee"] * (1.0 - marge_haut_loin)
-        else:
-            y_max_loin = marge_haut_loin
+        y_max_loin = proche["hauteur_visee"] * (1.0 - marge_haut_loin) if proche is not None else marge_haut_loin
         px_y_max_loin = int(round(y_max_loin * (h - 1)))
 
         repli_resserre = None
@@ -761,9 +559,7 @@ def calculer_vecteur_direction(
                 break
             if info_g is None or info_d is None:
                 continue
-            v = _direction_sur_ligne(
-                px_y, info_g, info_d, ratio_effectif, masque_route, part_route_min, h, w
-            )
+            v = _visee_deux_lignes(px_y, info_g, info_d, masque_route, part_route_min, h, w)
             if not (_largeur_valide(v) and not _trajet_coupe_ligne(masque_lignes, robot_px, v["px_cible"])):
                 continue
             if info_g["est_droit"] and info_d["est_droit"]:
@@ -777,7 +573,7 @@ def calculer_vecteur_direction(
         if loin is None:
             loin = repli_resserre
 
-    #    Priorité 3 : porte de sortie sur le périmètre (jamais sous le point orange + trajet libre + <= 1000 px)
+    #    Priorité 3 : porte de sortie sur le périmètre (au-dessus du proche, trajet libre, <= 1000 px)
     if loin is None:
         loin = _visee_porte_sortie(
             masque_lignes,
@@ -788,7 +584,6 @@ def calculer_vecteur_direction(
             px_y_max=proche["px_cible"][1] if proche is not None else None,
             largeur_porte_max_px=largeur_porte_max_px,
             largeur_route_max_haut_px=largeur_route_max_haut_px,
-            largeur_route_max_bas_px=largeur_route_max_bas_px,
         )
 
     if proche is None and loin is None:
@@ -805,7 +600,7 @@ def calculer_vecteur_direction(
     if ecart_normalise is not None:
         angle += gain_lateral_deg * ecart_normalise
 
-    # 5. Répulsion sur la projection de la consigne (jusqu'à `longueur_repulsion * h`)
+    # 5. Répulsion sur la projection de la consigne
     repulsion_deg, coupure, info_repulsion = _calculer_repulsion(
         masque_lignes,
         masque_route,
@@ -821,7 +616,7 @@ def calculer_vecteur_direction(
         (info["tangente_p1"], info["tangente_p2"], info["est_droit"])
         for _, info_g, info_d in lectures
         for info in (info_g, info_d)
-        if info is not None and info.get("tangente_p1") is not None and info.get("tangente_p2") is not None
+        if info is not None
     ]
 
     theta = np.radians(angle_final)

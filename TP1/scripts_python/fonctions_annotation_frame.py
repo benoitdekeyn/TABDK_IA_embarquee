@@ -2,7 +2,6 @@
 Fonctions d'annotation sur une frame OpenCV à partir de données calculées en amont :
 - tracer_contours(frame, contours, couleur, epaisseur)
 - tracer_vecteurs_centres(frame, contours, ...)
-- annoter_courbes_lignes(frame, courbes, ...)
 - surligner_masque(frame, masque, couleur_bgr, alpha=0.4, inverser=False)
 - dessiner_zones_fausses(frame, masque_fp, masque_fn, alpha=0.45)
 - dessiner_pourcentages(frame, pourcentages)
@@ -169,7 +168,6 @@ def _tracer_pointilles(image, p1, p2, couleur, epaisseur, longueur_tiret=12, lon
 def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segment, afficher_segment, afficher_distances):
     """Dessine une visée (proche ou lointaine) : pointillés bord(s) <-> cible, distances, point visé."""
     h, w = sortie.shape[:2]
-    # En mode "bord gauche" / "bord droit", l'un des deux bords vaut None.
     cible_px = _repere_vers_pixel(visee["cible"], h, w)
     bords = [
         (_repere_vers_pixel(visee[cle_bord], h, w), visee[cle_dist])
@@ -179,7 +177,7 @@ def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segme
 
     # Segment(s) bord <-> point visé :
     # - en mode "porte sortie" : segment bleu clair reliant les 2 bornes sur le périmètre de la frame
-    # - sinon : pointillés blancs + tangente locale (cyan) et épaisseur perpendiculaire (magenta).
+    # - sinon : pointillés blancs + tangentes locales retenues (cyan).
     if afficher_segment:
         est_porte = visee.get("mode") == "porte sortie"
         col_seg = (255, 220, 100) if est_porte else couleur_segment
@@ -191,12 +189,8 @@ def _dessiner_visee(sortie, visee, couleur_point, couleur_segment, opacite_segme
         sortie = cv.addWeighted(calque, opacite, sortie, 1 - opacite, 0)
 
         for bande in visee.get("bandes_mesurees", []):
-            # Tangente locale au bord jaune (trait plein cyan)
             if bande.get("tangente_p1") is not None and bande.get("tangente_p2") is not None:
                 cv.line(sortie, bande["tangente_p1"], bande["tangente_p2"], (255, 255, 0), 2, cv.LINE_AA)
-            # Épaisseur perpendiculaire mesurée à travers la bande jaune (trait plein magenta)
-            if bande.get("epaisseur_p1") is not None and bande.get("epaisseur_p2") is not None:
-                cv.line(sortie, bande["epaisseur_p1"], bande["epaisseur_p2"], (255, 0, 255), 3, cv.LINE_AA)
 
     # Distances courtes uniquement (minimum de chiffres à l'écran)
     if afficher_distances:

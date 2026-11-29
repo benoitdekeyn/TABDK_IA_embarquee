@@ -19,7 +19,6 @@ MARGE_HAUT_LOIN = 0.30                # Écart min (30 % de la hauteur restante)
 PAS_BALAYAGE_PX = 10                  # Écart (px) entre deux lignes testées
 DEMI_BANDE_LECTURE = 25               # Bande verticale (~7 % de 720p) pour tangentes haute/basse (la plus verticale)
 PART_ROUTE_MIN = 0.5                  # Part minimale de route pour valider une visée
-RATIO_DEMI_VOIE_BANDE = 10.5          # Demi-largeur de voie = 10.5 * e_perp (si aucune ligne 2-bords sur la frame)
 GAIN_LATERAL_DEG = 20.0               # Correction (deg) pour recentrer (écart normalisé = ±1)
 MARGE_REPULSION_PX = 180.0            # Marge de répulsion en bas d'écran (réduite avec la hauteur en perspective)
 LONGUEUR_REPULSION = 0.65             # Portée (fraction de h) sur laquelle on projette la consigne pour la répulsion
@@ -27,7 +26,6 @@ GAIN_REPULSION_DEG = 25.0             # Angle max de répulsion (plus fort en ca
 ANGLE_BORD_DROIT_MAX = 65.0           # Inclinaison max (deg vs verticale) pour un bord convergent droit
 SEUIL_COURBURE_DEG = 6.0              # Variation max (deg) de la tangente sur ±20 px pour un tronçon droit
 LARGEUR_ROUTE_MAX_HAUT_PX = 800.0     # Largeur max de route (px) en haut de la frame (écarte les portes aberrantes)
-LARGEUR_ROUTE_MAX_BAS_PX = 1250.0     # Largeur max de route (px) en bas de la frame
 LARGEUR_PORTE_MAX_PX = 1000.0         # Longueur max (px) d'une porte de sortie bleue (toutes orientations)
 
 # --- Paramètres source vidéo ---
@@ -58,7 +56,6 @@ def traiter_une_frame(frame, frame_size):
         pas_px=PAS_BALAYAGE_PX,
         demi_bande=DEMI_BANDE_LECTURE,
         part_route_min=PART_ROUTE_MIN,
-        ratio_demi_voie_bande=RATIO_DEMI_VOIE_BANDE,
         gain_lateral_deg=GAIN_LATERAL_DEG,
         marge_repulsion_px=MARGE_REPULSION_PX,
         gain_repulsion_deg=GAIN_REPULSION_DEG,
@@ -66,7 +63,6 @@ def traiter_une_frame(frame, frame_size):
         angle_bord_droit_max=ANGLE_BORD_DROIT_MAX,
         seuil_courbure_deg=SEUIL_COURBURE_DEG,
         largeur_route_max_haut_px=LARGEUR_ROUTE_MAX_HAUT_PX,
-        largeur_route_max_bas_px=LARGEUR_ROUTE_MAX_BAS_PX,
         largeur_porte_max_px=LARGEUR_PORTE_MAX_PX,
     )
     frame_annotee = annoter_vecteur_direction(
