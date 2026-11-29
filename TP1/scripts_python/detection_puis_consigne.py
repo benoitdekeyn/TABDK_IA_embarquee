@@ -1,36 +1,34 @@
 """
 Point d'entrée principal : lecture vidéo ou caméra IP, détection route + lignes,
-puis calculs géométriques et annotations de consigne.
+puis calcul sans mémoire inter-frame et annotation de la consigne de direction.
 """
 
 from detecter_route_et_lignes import detecter_route_lignes
-from fonctions_annotation_frame import annoter_courbes_lignes, annoter_vecteur_direction
-from fonctions_geometriques import calculer_vecteur_direction, equations_bords_lignes
+from fonctions_annotation_frame import annoter_vecteur_direction
+from fonctions_geometriques import calculer_vecteur_direction
 import player_live_camera as camera
 import player_video as video
 
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"
 
-# --- Paramètres d'annotations géométriques / consigne ---
-DEGRE_COURBE_LIGNES = 2                 # 1 = droite, 2 = parabole
-COULEUR_COURBE_INT = (0, 255, 0)        # Vert (BGR)
-COULEUR_COURBE_EXT = (255, 255, 0)      # Cyan (BGR)
-EPAISSEUR_COURBES = 0
-AFFICHER_EQUATIONS = True
-HAUTEUR_VISEE_BAS = 0.8               # On ne lit pas en dessous (0 = tout en haut, 1 = bas)
-HAUTEUR_SEPARATION = 0.45             # Limite partie basse (visée proche) / partie haute (visée lointaine)
-HAUTEUR_VISEE_HAUT = 0.1              # Seuil max : on ne lit pas au-dessus
-PAS_BALAYAGE_PX = 10                  # Écart (px) entre deux lignes de pixels testées
-GAIN_LATERAL_DEG = 20.0               # Correction (deg) ajoutée quand le robot est collé à un bord (écart = ±1)
-DEMI_BANDE_LECTURE = 5                 # Bords lus sur 2 * 5 + 1 = 11 lignes de pixels autour de la visée, puis moyennés
-PART_ROUTE_MIN = 0.5                   # Part minimale de route entre les deux bords pour accepter la direction
-MODELE_LARGEUR_INITIAL = None          # (a, b) de largeur(y) = a*y + b avant la 1re mesure (None = attendre)
-LISSAGE_MODELE = 0.3                   # Part d'une nouvelle mesure dans le modèle mémorisé (0 = figé, 1 = remplacé)
-
-# Modèle de largeur de voie en fonction de la hauteur, mémorisé d'une frame à l'autre :
-# réajusté quand les 2 lignes sont visibles, réutilisé quand une seule l'est (virage).
-_modele_largeur_memorise = MODELE_LARGEUR_INITIAL
+# --- Paramètres de calcul de consigne (100 % stateless, sans mémoire inter-frame) ---
+HAUTEUR_VISEE_BAS = 0.95              # Borne basse du point proche (descend jusqu'en bas de l'écran)
+HAUTEUR_VISEE_HAUT = 0.35             # Borne haute du point proche (évite de se coller au point rouge en haut)
+MARGE_HAUT_LOIN = 0.30                # Écart min (30 % de la hauteur restante) au-dessus du proche (ou <= 30 % si absent)
+PAS_BALAYAGE_PX = 10                  # Écart (px) entre deux lignes testées
+DEMI_BANDE_LECTURE = 25               # Bande verticale (~7 % de 720p) pour tangentes haute/basse (la plus verticale)
+PART_ROUTE_MIN = 0.5                  # Part minimale de route pour valider une visée
+RATIO_DEMI_VOIE_BANDE = 10.5          # Demi-largeur de voie = 10.5 * e_perp (si aucune ligne 2-bords sur la frame)
+GAIN_LATERAL_DEG = 20.0               # Correction (deg) pour recentrer (écart normalisé = ±1)
+MARGE_REPULSION_PX = 180.0            # Marge de répulsion en bas d'écran (réduite avec la hauteur en perspective)
+LONGUEUR_REPULSION = 0.65             # Portée (fraction de h) sur laquelle on projette la consigne pour la répulsion
+GAIN_REPULSION_DEG = 25.0             # Angle max de répulsion (plus fort en cas de coupure directe)
+ANGLE_BORD_DROIT_MAX = 65.0           # Inclinaison max (deg vs verticale) pour un bord convergent droit
+SEUIL_COURBURE_DEG = 6.0              # Variation max (deg) de la tangente sur ±20 px pour un tronçon droit
+LARGEUR_ROUTE_MAX_HAUT_PX = 800.0     # Largeur max de route (px) en haut de la frame (écarte les portes aberrantes)
+LARGEUR_ROUTE_MAX_BAS_PX = 1250.0     # Largeur max de route (px) en bas de la frame
+LARGEUR_PORTE_MAX_PX = 1000.0         # Longueur max (px) d'une porte de sortie bleue (toutes orientations)
 
 # --- Paramètres source vidéo ---
 VIDEO_PATH = "TP1/assets/video_miniville.mp4"
@@ -47,57 +45,37 @@ CAMERA_HTTPS = True
 
 
 def traiter_une_frame(frame, frame_size):
-    """Appelle la détection route/lignes, puis calcule et annote les courbes."""
-    # 1. Détection route + lignes (retourne la frame déjà annotée + [masque_route, masque_lignes] + contours)
-    frame_annotee, masques, contours = detecter_route_lignes(frame, frame_size)
-    contours_route, contours_lignes = contours
-
-    # 2. Équations et tracé des courbes intérieure / extérieure
-    courbes_lignes = equations_bords_lignes(contours_lignes, frame.shape, degre=DEGRE_COURBE_LIGNES)
-    frame_annotee = annoter_courbes_lignes(
-        frame_annotee,
-        courbes_lignes,
-        couleur_int=COULEUR_COURBE_INT,
-        couleur_ext=COULEUR_COURBE_EXT,
-        epaisseur=EPAISSEUR_COURBES,
-        afficher_equations=AFFICHER_EQUATIONS,
-    )
-
-    # 3. Consigne de direction avec deux visées (l'image est coupée à HAUTEUR_SEPARATION) :
-    #    - visée PROCHE (partie basse) : 1re ligne exploitable en partant du bas
-    #      -> décalage du robot dans sa voie (pour rester au milieu)
-    #    - visée LOINTAINE (partie haute) : 1re ligne exploitable en partant de HAUTEUR_VISEE_HAUT
-    #      -> angle vers la voie plus loin (pour anticiper les virages)
-    #    Sur chaque ligne : 2 lignes visibles -> milieu ; 1 seule -> ce bord décalé de la
-    #    demi-largeur de voie À CETTE HAUTEUR, donnée par le modèle largeur(hauteur) mémorisé.
-    #    Consigne = angle lointain + GAIN_LATERAL_DEG x décalage normalisé.
-    #    Le masque route sert à rejeter les cas où l'on viserait hors de la route
-    #    (ex. : les deux bordures d'un îlot vert).
-    global _modele_largeur_memorise
+    """Appelle la détection route/lignes, puis calcule et annote la consigne de direction."""
+    frame_annotee, masques, _ = detecter_route_lignes(frame, frame_size)
     masque_route, masque_lignes = masques
-    consigne, _modele_largeur_memorise = calculer_vecteur_direction(
+
+    consigne = calculer_vecteur_direction(
         masque_lignes,
         masque_route=masque_route,
         hauteur_bas=HAUTEUR_VISEE_BAS,
-        hauteur_separation=HAUTEUR_SEPARATION,
         hauteur_haut=HAUTEUR_VISEE_HAUT,
+        marge_haut_loin=MARGE_HAUT_LOIN,
         pas_px=PAS_BALAYAGE_PX,
         demi_bande=DEMI_BANDE_LECTURE,
         part_route_min=PART_ROUTE_MIN,
-        modele_largeur=_modele_largeur_memorise,
-        lissage_modele=LISSAGE_MODELE,
+        ratio_demi_voie_bande=RATIO_DEMI_VOIE_BANDE,
         gain_lateral_deg=GAIN_LATERAL_DEG,
+        marge_repulsion_px=MARGE_REPULSION_PX,
+        gain_repulsion_deg=GAIN_REPULSION_DEG,
+        longueur_repulsion=LONGUEUR_REPULSION,
+        angle_bord_droit_max=ANGLE_BORD_DROIT_MAX,
+        seuil_courbure_deg=SEUIL_COURBURE_DEG,
+        largeur_route_max_haut_px=LARGEUR_ROUTE_MAX_HAUT_PX,
+        largeur_route_max_bas_px=LARGEUR_ROUTE_MAX_BAS_PX,
+        largeur_porte_max_px=LARGEUR_PORTE_MAX_PX,
     )
     frame_annotee = annoter_vecteur_direction(
         frame_annotee,
         consigne,
-        afficher_segment=True,      # pointillés entre le(s) bord(s) et le point visé (False pour masquer)
-        afficher_distances=True,    # distances point visé <-> bords (False pour masquer)
-        afficher_consigne=True,     # flèche + angle de consigne finale (False pour masquer)
+        afficher_segment=True,
+        afficher_distances=True,
+        afficher_consigne=True,
     )
-
-    # On renvoie aussi `consigne` (angle + vecteur unitaire) pour pouvoir,
-    # plus tard, l'envoyer au robot ou l'enregistrer.
     return frame_annotee, consigne
 
 
