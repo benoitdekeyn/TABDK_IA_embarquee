@@ -126,17 +126,26 @@ Nombre max. de zones ($n$) & $1$ \\
 \subsection{Analyse des résultats obtenus}
 Sur la séquence vidéo de 30~secondes à 24~images par seconde, notre détection atteint une \emph{sensibilité moyenne de $0{,}887$} et une \emph{spécificité moyenne de $0{,}998$} (en moyenne par image : $\mathrm{VP} = 12\,213$, $\mathrm{FP} = 495$, $\mathrm{VN} = 277\,406$ et $\mathrm{FN} = 1\,486$ pixels). Ces résultats confirment la robustesse du filtre fixe malgré les variations de distance et d'éclairage.
 
-L'observation des zones d'erreur explique directement les écarts restants : la spécificité très proche de $1$ montre que l'arrière-plan est quasi totalement rejeté, les faux positifs (en rouge) se situent toujours dans l'ombre de la balle sur la table, et les faux négatifs (en vert) proviennent soit des stries blanches exclues dans quelques rares cas, soit des zones les plus éclaircies de la balle.
+L'observation des zones d'erreur (Fig.~\ref{fig:eval_hsv}a) explique directement les écarts restants : la spécificité très proche de $1$ montre que l'arrière-plan est quasi totalement rejeté, les faux positifs (en rouge) se situent toujours dans l'ombre de la balle sur la table, et les faux négatifs (en vert) proviennent soit des stries blanches exclues dans quelques rares cas, soit des zones les plus éclaircies de la balle.
+
+\begin{figure}[htbp]
+\centering
+\subfloat[Balle (FP rouge, FN vert).]{\includegraphics[width=0.43\linewidth]{figures/balle_eval.jpg}\label{fig:balle_eval}}%
+\hfill
+\subfloat[Limite HSV (îlot vert en route).]{\includegraphics[width=0.54\linewidth]{figures/echec_hsv_ilot.jpg}\label{fig:echec_hsv}}
+\caption{Illustration de la segmentation HSV : (a)~évaluation face à YOLOE et sonde HSV sur la balle de tennis ; (b)~cas d'échec en mini-ville lorsque la route disparaît au profit d'un îlot de verdure.}
+\label{fig:eval_hsv}
+\end{figure}
 
 % ============================================================================
 \section{Détection de la route et des lignes en mini-ville}
 % ============================================================================
 
 \subsection{Paramètres fixes et gestion des marquages au sol}
-sur chaque image de la vidéo de la mini-ville que nous avons faite, nous appliquons en parallèle deux filtres HSV fixes (Tableau~\ref{tab:params_miniville}) : l'un pour les lignes jaunes, l'autre pour la surface de la route.
+Sur chaque image de la vidéo de la mini-ville que nous avons réalisée, nous appliquons en parallèle deux filtres HSV fixes (Tableau~\ref{tab:params_miniville}) : l'un pour les lignes jaunes, l'autre pour la surface de la route.
 
 \begin{itemize}
-    \item \emph{Lignes jaunes} : Pour la teinte, nous avons trouvé empiriquement les bornes de l'intervalle de la couleur puis ajouté $quelques$ unités de marge par sécurité. Nous avons ensuite ajusté la saturation et la luminosité jusqu'à éliminer la détection de zones parasites, en trouvant un compromis entre les lignes plus sombres au loin et les rares éléments jaunâtres de la scène. Le jaune se démarquant nettement du reste, nous n'avons pas eu besoin d'un réglage très fin. Nous conservons $n=3$ zones afin de couvrir le cas limite du carrefour, où coexistent une ligne à gauche et deux lignes courbes en bas et en haut à droite.
+    \item \emph{Lignes jaunes} : pour la teinte, nous avons trouvé empiriquement les bornes de l'intervalle de la couleur puis ajouté quelques unités de marge par sécurité. Nous avons ensuite ajusté la saturation et la luminosité jusqu'à éliminer la détection de zones parasites, en trouvant un compromis entre les lignes plus sombres au loin et les rares éléments jaunâtres de la scène. Le jaune se démarquant nettement du reste, nous n'avons pas eu besoin d'un réglage très fin. Nous conservons $n=3$ zones afin de couvrir le cas limite du carrefour, où coexistent une ligne à gauche et deux lignes courbes en bas et en haut à droite.
     \item \emph{Surface de la route} : le réglage a été plus délicat, car les reflets lumineux rendent la route noire parfois presque blanche, provoquant des variations extrêmes de teinte ($H \in [0, 180]$). Nous avons limité la saturation ($S \le 90$) tout en la laissant assez haute pour absorber les dérives liées aux reflets. C'est donc essentiellement la luminosité ($V \in [50, 180]$) qui nous permet de distinguer le gris foncé de la route (même éclairée) du gris clair des marquages au sol. Ce filtre permissif détecte de nombreuses zones grisâtres parasites, mais notre principal atout est que la route reste, à une ou deux images près, toujours la plus grande surface grisâtre à la caméra : en fixant $n=1$, nous nous assurons de ne garder que la route. Enfin, alors que les noyaux de flou ($15 \times 15$) et de filtrage du bruit ($7 \times 7$) étaient efficaces pour les lignes jaunes, nous les avons tous les deux réduits à $5 \times 5$ pour la route afin d'éviter que l'érosion n'efface les pointes des flèches au sol, la détection d'une zone unique sur un filtre large étant déjà assez robuste pour éviter les coupures de la route.
 \end{itemize}
 
@@ -159,10 +168,10 @@ Exclusion trous & Non & Oui ($200\text{ px}^2$) \\
 \label{tab:params_miniville}
 \end{table}
 
-Un point particulier concerne les marquages blancs (passages piétons, flèches) : avec \texttt{cv.findContours} en mode \texttt{cv.RETR\_EXTERNAL}, un marquage coupé par le bord de la frame est naturellement contourné, tandis qu'un marquage isolé au milieu de la route est ignoré. Pour rester cohérents sans devoir développer une méthode qui refermerait le contour sur les bords de la frame, nous avons choisi de traiter les « trous » dans la zone de la routeavec le mode hiérarchique \texttt{cv.RETR\_CCOMP} \cite{b5}. Sur un masque vierge, nous remplissons d'abord en blanc l'intérieur du contour parent retenu (la zone de la route) grâce à \texttt{cv.drawContours} avec l'option \texttt{cv.FILLED}, puis nous découpons en noir avec la même fonction, chaque trou interne d'aire supérieure à $200\text{ px}^2$, ce qui exclut les marquages au sol tout en ignorant les petites imperfections plus petites qu'une bande de passage piéton.
+Un point particulier concerne les marquages blancs (passages piétons, flèches) : avec \texttt{cv.findContours} en mode \texttt{cv.RETR\_EXTERNAL}, un marquage coupé par le bord de la frame est naturellement contourné, tandis qu'un marquage isolé au milieu de la route est ignoré. Pour rester cohérents sans devoir développer une méthode qui refermerait le contour sur les bords de la frame, nous avons choisi de traiter les « trous » dans la zone de la route avec le mode hiérarchique \texttt{cv.RETR\_CCOMP} \cite{b5}. Sur un masque vierge, nous remplissons d'abord en blanc l'intérieur du contour parent retenu (la zone de la route) grâce à \texttt{cv.drawContours} avec l'option \texttt{cv.FILLED}, puis nous découpons en noir avec la même fonction, chaque trou interne d'aire supérieure à $200\text{ px}^2$, ce qui exclut les marquages au sol tout en ignorant les petites imperfections plus petites qu'une bande de passage piéton.
 
 \subsection{Validation visuelle dans les trois situations}
-Visuellement sur l'ensemble de la vidéo, la détection s'avère très efficace et robuste avec les mêmes paramètres fixes dans toutes les situations rencontrées (ligne droite, virage et carrefour). La seule limite est que si la route est quasiment absente de la frame pour laisser place à une grande zone unie et grisâtre, celle-ci est détectée comme la route (c'est le cas sur une image où un îlot de verdure est pris pour la route). En revanche, comme évoqué en Section~III, nous n'avons pas pu évaluer quantitativement l'analyse HSV avec YOLOE, le modèle étant incapable de segmenter la route ou les lignes jaunes de la maquette à partir de mots-clés comme «~yellow stripes~» ou «~orange road delimiters~».
+Visuellement sur l'ensemble de la vidéo, la détection s'avère très efficace et robuste avec les mêmes paramètres fixes dans toutes les situations rencontrées (ligne droite, virage et carrefour). La seule limite est que si la route est quasiment absente de la frame pour laisser place à une grande zone unie et grisâtre, celle-ci est détectée comme la route (c'est le cas en Fig.~\ref{fig:eval_hsv}b où un îlot de verdure est pris pour la route). En revanche, comme évoqué en Section~III, nous n'avons pas pu évaluer quantitativement l'analyse HSV avec YOLOE, le modèle étant incapable de segmenter la route ou les lignes jaunes de la maquette à partir de mots-clés comme «~yellow stripes~» ou «~orange road delimiters~».
 
 % ============================================================================
 \section{Modélisation géométrique et consigne de navigation}
@@ -222,12 +231,23 @@ Nous recherchons la visée lointaine selon trois niveaux de priorité décroissa
 \begin{enumerate}
     \item \emph{Deux bords tout en haut de l'image} : si les deux bordures jaunes sont déjà visibles dans la bande supérieure de l'image et respectent la largeur maximale, nous retenons immédiatement leur milieu, même si l'un des bords commence à tourner.
     \item \emph{Deux bords au-dessus du point proche} : à défaut, nous imposons une séparation verticale minimale correspondant à $30\,\%$ de la hauteur restante au-dessus du point proche (ou le tiers supérieur de l'image en l'absence de point proche). Nous choisissons en priorité le tronçon droit le plus haut ; si les bords y sont courbés, nous nous replions sur la ligne horizontale la plus étroite, qui correspond naturellement au passage le plus resserré avant un carrefour.
-    \item \emph{Porte de sortie sur le cadre de l'image} : dans les virages serrés où l'une des deux bordures disparaît en hauteur, nous cherchons l'ouverture libre de la route le long des trois bords supérieurs et latéraux du cadre (bord gauche de bas en haut, bord haut de gauche à droite, bord droit de haut en bas). Pour que les marquages au sol ne découpent pas ces ouvertures, nous remplissons d'abord l'intérieur du contour de la route afin d'obtenir des segments continus entre bordures jaunes. Nous testons les ouvertures par taille décroissante : si le segment reliant les deux extrémités d'une ouverture traverse un îlot jaune qui dépasse, nous ramenons l'extrémité la plus proche sur le coin de cet îlot qui resserre le plus le passage, rendant la porte tangente à la bordure jaune de l'îlot. Nous ne retenons une porte que si sa longueur reste inférieure au plafond autorisé ($78\,\%$ de la largeur d'image, car sur certaines images un carrefour ressemble à un grand virage mais l'ouverture y est alors excessivement large, ce qui nous permet de filtrer ce cas), si son milieu est strictement au-dessus du point proche et si le trajet depuis le robot est libre.
+    \item \emph{Porte de sortie sur le cadre de l'image} (Fig.~\ref{fig:consigne_cas}b) : dans les virages serrés où l'une des deux bordures disparaît en hauteur, nous cherchons l'ouverture libre de la route le long des trois bords supérieurs et latéraux du cadre (bord gauche de bas en haut, bord haut de gauche à droite, bord droit de haut en bas). Pour que les marquages au sol ne découpent pas ces ouvertures, nous remplissons d'abord l'intérieur du contour de la route afin d'obtenir des segments continus entre bordures jaunes. Nous testons les ouvertures par taille décroissante : si le segment reliant les deux extrémités d'une ouverture traverse un îlot jaune qui dépasse, nous ramenons l'extrémité la plus proche sur le coin de cet îlot qui resserre le plus le passage, rendant la porte tangente à la bordure jaune de l'îlot. Nous ne retenons une porte que si sa longueur reste inférieure au plafond autorisé ($78\,\%$ de la largeur d'image, car sur certaines images un carrefour ressemble à un grand virage mais l'ouverture y est alors excessivement large, ce qui nous permet de filtrer ce cas), si son milieu est strictement au-dessus du point proche et si le trajet depuis le robot est libre.
 \end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\subfloat[Carrefour : visées proche (orange) et lointaine (rouge).]{\includegraphics[width=0.322\textwidth]{figures/consigne_carrefour.jpg}\label{fig:consigne_carrefour}}%
+\hfill
+\subfloat[Virage serré : porte de sortie (pointillés bleus).]{\includegraphics[width=0.322\textwidth]{figures/consigne_porte_sortie.jpg}\label{fig:consigne_porte}}%
+\hfill
+\subfloat[Répulsion de proximité sur bordure courbe (barre jaune).]{\includegraphics[width=0.322\textwidth]{figures/consigne_repulsion.jpg}\label{fig:consigne_repulsion}}
+\caption{Rendu visuel de la consigne de navigation (flèche verte) dans trois situations clés : (a)~fusion des deux visées en carrefour malgré les passages piétons et la flèche au sol ; (b)~anticipation par porte de sortie lorsque le bord intérieur disparaît ; (c)~correction par répulsion à l'approche d'un bord jaune.}
+\label{fig:consigne_cas}
+\end{figure*}
 
 \vspace{4pt}
 \subsubsection{Fusion des deux visées}\label{sec:fusion}\mbox{}\newline
-Lorsque les deux visées sont disponibles, nous divisons le décalage latéral du point proche par rapport à l'axe du robot par la demi-largeur de voie :
+Lorsque les deux visées sont disponibles (Fig.~\ref{fig:consigne_cas}a), nous divisons le décalage latéral du point proche par rapport à l'axe du robot par la demi-largeur de voie :
 \begin{equation}
     e_{\text{norm}} = \frac{y_{\text{proche}} - y_{\text{robot}}}{d_{\text{voie}}/2}
 \end{equation}
@@ -241,7 +261,7 @@ Si une seule des deux visées est disponible, nous basculons automatiquement sur
 \subsubsection{Couche de sécurité (répulsion et évitement de coupure)}\label{sec:securite}\mbox{}\newline
 Enfin, nous projetons la direction $\theta_{\text{brut}}$ devant le robot sur une portée de $65\,\%$ de la hauteur de l'image afin de vérifier trente points le long du trajet anticipé. À chaque hauteur $y$, nous calculons une marge latérale de sécurité à partir de la largeur d'image ($14\,\%$ en bas), puis nous la réduisons progressivement vers le haut ($40\,\%$ de sa valeur au sommet) pour tenir compte de la perspective :
 \begin{itemize}
-    \item \emph{Proximité} : si le trajet ne touche pas de jaune mais entre dans la marge d'une bordure, nous appliquons une répulsion proportionnelle à la proximité qui écarte progressivement la consigne du côté opposé.
+    \item \emph{Proximité} (Fig.~\ref{fig:consigne_cas}c) : si le trajet ne touche pas de jaune mais entre dans la marge d'une bordure, nous appliquons une répulsion proportionnelle à la proximité qui écarte progressivement la consigne du côté opposé.
     \item \emph{Coupure directe} : si le rayon projeté traverse une ligne jaune, nous comparons d'abord la surface de route disponible à gauche et à droite dans la zone inférieure de détection afin de privilégier le côté le plus dégagé. Nous augmentons ensuite l'angle de déviation par pas de $2^\circ$ vers ce côté, puis vers l'autre si nécessaire, jusqu'à ce que la trajectoire sorte entièrement de la marge de sécurité (avec repli sur le premier angle sans coupure sinon).
 \end{itemize}
 Nous bridons finalement l'angle obtenu entre $-85^\circ$ et $+85^\circ$. Le Tableau~\ref{tab:params_consigne} résume les sept paramètres réglables du système.
