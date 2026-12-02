@@ -7,11 +7,18 @@ Référence rapport : Section V (détection) et Section VI (modélisation géom�
 consigne de navigation ; paramètres résumés dans le Tableau III).
 """
 
+import sys
+from pathlib import Path
+
+REPO_DIR = Path(__file__).resolve().parents[2]
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
 from detecter_route_et_lignes import detecter_route_lignes
 from fonctions_annotation_frame import annoter_vecteur_direction
 from fonctions_geometriques import calculer_vecteur_direction
-import player_live_camera as camera
-import player_video as video
+from players import player_live_camera as camera
+from players import player_video as video
 
 # --- Configuration générale ---
 SOURCE = "video"                           # "video" ou "camera"

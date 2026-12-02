@@ -23,12 +23,28 @@ from dataclasses import dataclass
 
 import cv2 as cv
 
-from fonctions_evaluation_detection import (
-    definir_fournisseur_horodatage,
-    finaliser_log_evaluation,
-    formater_temps_video,
-    nouveau_fichier_log,
-)
+try:
+    from fonctions_evaluation_detection import (
+        definir_fournisseur_horodatage,
+        finaliser_log_evaluation,
+        formater_temps_video,
+        nouveau_fichier_log,
+    )
+except ImportError:
+    def definir_fournisseur_horodatage(_fournisseur):
+        return None
+
+    def finaliser_log_evaluation():
+        return None
+
+    def nouveau_fichier_log(_nom_source):
+        return None
+
+    def formater_temps_video(secondes: float) -> str:
+        total_ms = max(0, int(round(secondes * 1000)))
+        minutes, reste_ms = divmod(total_ms, 60_000)
+        secs, ms = divmod(reste_ms, 1000)
+        return f"{minutes:02d}-{secs:02d}-{ms:03d}"
 
 KEY_LEFT = 2424832
 KEY_RIGHT = 2555904

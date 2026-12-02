@@ -10,7 +10,14 @@ Modules utilisés :
 - player_video / player_live_camera
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
+
+REPO_DIR = Path(__file__).resolve().parents[2]
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
 
 from fonctions_evaluation_detection import evaluer_detection_masque
 from fonctions_annotation_frame import (
@@ -20,8 +27,8 @@ from fonctions_annotation_frame import (
     tracer_vecteurs_centres
 )
 from fonctions_detection_zones import detecter_zones
-import player_live_camera as camera
-import player_video as video
+from players import player_live_camera as camera
+from players import player_video as video
 
 # --- Paramètres de détection (balle de tennis) ---
 NB_ZONES = 1

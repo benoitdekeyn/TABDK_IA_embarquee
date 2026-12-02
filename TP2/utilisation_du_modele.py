@@ -2,7 +2,7 @@
 """
 TP 2 - Détection d'objet en direct avec un modèle YOLOv8 entraîné.
 
-Réutilise les lecteurs du TP1 (`player_video.py` et `player_live_camera.py`)
+Réutilise les lecteurs partagés (`players/player_video.py` et `players/player_live_camera.py`)
 pour lancer l'inférence soit sur une vidéo locale, soit sur le flux caméra IP.
 
 Exemples d'utilisation :
@@ -18,15 +18,13 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-BASE_DIR = Path(__file__).resolve().parent # dossier TP2
+BASE_DIR = Path(__file__).resolve().parent  # dossier TP2
 REPO_DIR = BASE_DIR.parent
-TP1_SCRIPTS_DIR = REPO_DIR / "TP1" / "scripts_python"
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
 
-if str(TP1_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(TP1_SCRIPTS_DIR))
-
-import player_live_camera as camera
-import player_video as video
+from players import player_live_camera as camera
+from players import player_video as video
 
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"

@@ -8,7 +8,14 @@ Fonction exposée (importée par `detection_puis_consigne.py`) :
   -> (frame_annotee, [masque_route, masque_lignes], (contours_route, contours_lignes))
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
+
+REPO_DIR = Path(__file__).resolve().parents[2]
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
 
 from fonctions_annotation_frame import (
     dessiner_pourcentages,
@@ -18,8 +25,8 @@ from fonctions_annotation_frame import (
 )
 from fonctions_detection_zones import detecter_zones
 from fonctions_evaluation_detection import evaluer_detection_masque
-import player_live_camera as camera
-import player_video as video
+from players import player_live_camera as camera
+from players import player_video as video
 
 # --- Paramètres de détection des lignes jaunes ---
 NB_ZONES_LIGNES = 3
