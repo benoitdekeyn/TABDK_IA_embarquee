@@ -26,7 +26,7 @@ from players import player_video as video
 
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"
-MODEL_PATH = f"{BASE_DIR}/modele-utilise/best.pt"
+MODEL_PATH = f"{BASE_DIR}/runs/detect/train-15/weights/best.pt"
 IMGSZ = [224, 224]
 CONF_THRESHOLD = 0.6
 
