@@ -73,5 +73,5 @@ TP2/runs/*
 !TP2/runs/detect/
 TP2/runs/detect/*
 
-!TP2/runs/detect/train-15/
-!TP2/runs/detect/val-28/
+!TP2/runs/detect/train-16/
+!TP2/runs/detect/val-30/

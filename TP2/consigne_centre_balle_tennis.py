@@ -25,7 +25,7 @@ from players import player_live_camera as camera
 from players import player_video as video
 
 # --- Configuration générale ---
-SOURCE = "camera"  # "video" ou "camera"
+SOURCE = "video"  # "video" ou "camera"
 MODEL_PATH = f"{BASE_DIR}/modele-utilise/best.pt"
 IMGSZ = [224, 224]
 CONF_THRESHOLD = 0.6
