@@ -10,38 +10,6 @@
 venv/
 env/
 
-# Modèles, poids et exports (PyTorch / YOLO / OpenVINO / ONNX / TFLite / TensorRT / etc.)
-*.pt
-*.pth
-*.ts
-*.onnx
-*.tflite
-*.engine
-*.mlmodel
-*.mlpackage/
-*_openvino_model/
-*_saved_model/
-*_ncnn_model/
-*_rknn_model/
-*_paddle_model/
-*_web_model/
-.cache_openvino/
-*.cache
-
-# Sorties d'entraînement, validation, prédiction, logs & TensorBoard
-runs/
-logs/
-logs_evaluation.csv
-events.out.tfevents.*
-wandb/
-temp/
-tmp/
-
-# Datasets téléchargés automatiquement par les scripts (Roboflow / Ultralytics)
-datasets/
-TennisBallSegmentation-*/
-**/roboflow.zip
-
 # Fichiers temporaires LaTeX
 **/rapport/**/*.aux
 **/rapport/**/*.log
@@ -68,3 +36,35 @@ TennisBallSegmentation-*/
 Thumbs.db
 
 TP2/Balle-de-tennis*/
+
+# Modèles, poids et exports (PyTorch / YOLO / OpenVINO / ONNX / TFLite / TensorRT / etc.)
+*.ts
+*.mlpackage/
+*_openvino_model/
+*_saved_model/
+*_ncnn_model/
+*_rknn_model/
+*_paddle_model/
+*_web_model/
+.cache_openvino/
+*.cache
+
+# Sorties d'entraînement, validation, prédiction, logs & TensorBoard
+runs/
+logs/
+logs_evaluation.csv
+events.out.tfevents.*
+wandb/
+temp/
+tmp/
+
+# Datasets téléchargés automatiquement par les scripts (Roboflow / Ultralytics)
+datasets/
+TennisBallSegmentation-*/
+**/roboflow.zip
+
+*yolo*.pt
+
+!TP2/Balle-de-tennis-8/
+!TP2/runs/detect/train-15
+!TP2/runs/detect/val-27

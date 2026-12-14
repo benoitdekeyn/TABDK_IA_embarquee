@@ -1,0 +1,12 @@
+names:
+- Balle-de-tennis
+nc: 1
+roboflow:
+  license: CC BY 4.0
+  project: balle-de-tennis-bqiwv
+  url: https://universe.roboflow.com/tennis-tabdk/balle-de-tennis-bqiwv/dataset/8
+  version: 8
+  workspace: tennis-tabdk
+test: ../test/images
+train: ../train/images
+val: ../valid/images
