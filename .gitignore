@@ -66,5 +66,12 @@ TennisBallSegmentation-*/
 *yolo*.pt
 
 !TP2/Balle-de-tennis-8/
+
+# Pour ré-inclure des sous-dossiers d'un dossier ignoré (runs/), Git exige de débloquer chaque dossier parent
+!TP2/runs/
+TP2/runs/*
+!TP2/runs/detect/
+TP2/runs/detect/*
+
 !TP2/runs/detect/train-15/
-!TP2/runs/detect/val-27/
+!TP2/runs/detect/val-28/
