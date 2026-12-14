@@ -66,5 +66,5 @@ TennisBallSegmentation-*/
 *yolo*.pt
 
 !TP2/Balle-de-tennis-8/
-!TP2/runs/detect/train-15
-!TP2/runs/detect/val-27
+!TP2/runs/detect/train-15/
+!TP2/runs/detect/val-27/
