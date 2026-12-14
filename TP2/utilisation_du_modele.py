@@ -28,18 +28,18 @@ from players import player_video as video
 
 # --- Configuration générale ---
 SOURCE = "video"  # "video" ou "camera"
-MODEL_PATH = BASE_DIR / "runs" / "detect" / "train-6" / "weights" / "best.pt"
+MODEL_PATH = BASE_DIR / "modele-utilise" / "best.pt"
 IMGSZ = [224, 224]
-CONF_THRESHOLD = 0.5
+CONF_THRESHOLD = 0.6
 
 # --- Paramètres source vidéo ---
-VIDEO_PATH = str(REPO_DIR / "TP1" / "assets" / "video-balle-tennis.mp4")
+VIDEO_PATH = str(REPO_DIR / "videos" / "video-balle-tennis.mp4")
 FRAME_SIZE = (405, 720)
 FRAME_RATE = 24
 TIME_INTERVAL = [0, 30]
 
 # --- Paramètres source caméra IP ---
-CAMERA_IP = "192.168.220.187"
+CAMERA_IP = "192.168.1.58"
 CAMERA_PORT = 6767
 CAMERA_USER = "tabdk"
 CAMERA_PASSWORD = "ThibaultBenoit67"
