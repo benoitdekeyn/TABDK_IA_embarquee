@@ -53,7 +53,6 @@ TP2/Balle-de-tennis*/
 runs/
 logs/
 logs_evaluation.csv
-events.out.tfevents.*
 wandb/
 temp/
 tmp/
@@ -69,7 +68,6 @@ TennisBallSegmentation-*/
 
 # Pour ré-inclure des sous-dossiers d'un dossier ignoré (runs/), Git exige de débloquer chaque dossier parent
 !TP2/runs/
-TP2/runs/*
 !TP2/runs/detect/
 TP2/runs/detect/*
 
