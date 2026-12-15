@@ -1,0 +1,241 @@
+\documentclass[conference,a4paper,10pt]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\frenchsetup{StandardItemLabels=true}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage[a4paper, top=1.5cm, bottom=1.7cm, left=1.35cm, right=1.35cm]{geometry}
+
+\setlength{\textfloatsep}{5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\begin{document}
+
+\title{TP2 -- Détection et suivi d'une balle de tennis par réseau de neurones profond (YOLOv8)}
+
+\author{\IEEEauthorblockN{Benoît de Keyn, Thibault Agueh}
+\IEEEauthorblockA{\textit{ESIEE Paris}}
+}
+
+\maketitle
+\vspace{-12pt}
+
+\begin{IEEEkeywords}
+vision embarquée, apprentissage profond, YOLOv8n, détection d'objet, suivi de balle, CPU, GPU
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Spécification de l'application}
+% ============================================================================
+Ce TP a été réalisé dans le cours d'Intelligence Artificielle Embarquée. Le but est de détecter une balle de tennis avec un réseau de neurones profond (DNN), puis d'afficher une consigne simple pour la suivre avec un robot (un TurtleBot~3).
+
+Le modèle doit détecter la balle qu'elle soit proche ou loin, dans un endroit sombre ou éclairé, et même lorsqu'elle est partiellement cachée par un autre objet. Elle est le plus souvent au sol, là où le robot devra la chercher.
+
+Nous voulons obtenir un modèle unique dans un fichier \texttt{.pt}, réutilisable ensuite sur un robot. Les images sont traitées en $224 \times 224$ pixels pour limiter la durée de l'entraînement tout en gardant une détection assez fiable de loin, et parce que la caméra du robot sera de basse qualité.
+
+Enfin, à partir de la détection, l'application affiche une consigne de direction : une flèche qui part du centre de l'image (la position cible de la balle) vers le centre de la balle détectée.
+
+\paragraph*{Ressources locales et Google Colab}\mbox{}\newline
+Nous avons réalisé et testé le projet à la fois en local et sur Google Colab :
+\begin{itemize}
+    \item \emph{Dépôt GitHub} :\\
+    \href{https://github.com/benoitdekeyn/TABDK_IA_embarquee}{\textcolor{blue!75!black}{\texttt{\scriptsize https://github.com/benoitdekeyn/TABDK\_IA\_embarquee}}}
+    \item \emph{Dossier Google Drive (dataset v8, runs, notebooks)} :\\
+    \href{https://drive.google.com/drive/folders/1cUsKyWYxTxNC4FfAdVTri5yrIeoaYc6_?usp=drive_link}{\textcolor{blue!75!black}{\texttt{\footnotesize Dossier Drive TP2}}}
+    \item \emph{Colab -- Entraînement} :\\
+    \href{https://colab.research.google.com/drive/10_vz1_DrvupcNaCAz1rDyDo4rBd4ziSB?usp=sharing}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Train DNN}}}
+    \item \emph{Colab -- Détection} :\\
+    \href{https://colab.research.google.com/drive/1M21NX0Ddv87kJb0i2oJ73GIMkVwmLIhh?usp=sharing}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Detect object}}}
+\end{itemize}
+
+Nous avons peu modifié les notebooks fournis : nous avons ajouté le seuil de confiance dans la validation pour la matrice de confusion, changé le nombre d'époques, utilisé l'IA pour faire tourner l'entraînement sur le GPU en local, et adapté le Colab pour tracer les annotations et le vecteur de centrage. En local, nous avons aussi créé un script prêt à l'emploi (\texttt{TP2/consigne\_centre\_balle\_tennis.py}) qui réutilise les lecteurs vidéo et caméra IP du TP1 (déplacés dans \texttt{players/}).
+
+% ============================================================================
+\section{Choix du réseau de neurones (YOLOv8n)}
+% ============================================================================
+Nous avons utilisé le modèle YOLOv8n (\emph{Nano}) de la librairie Ultralytics \cite{b1}, qui était demandé pour ce TP et qui répond bien aux contraintes embarquées.
+
+La famille YOLOv8 propose cinq tailles : Nano (\texttt{n}), Small (\texttt{s}), Medium (\texttt{m}), Large (\texttt{l}) et Extra Large (\texttt{x}) \cite{b1, b5}. Plus le modèle est gros, plus il est précis, mais plus il est lent et lourd \cite{b5}. YOLOv8n est le plus petit de la gamme (environ $3{,}0\text{ M}$ de paramètres pour un fichier \texttt{.pt} d'environ $6{,}5\text{ Mo}$). Il est déjà pré-entraîné sur de nombreux objets du quotidien, ce qui donne une bonne base avant notre propre entraînement \cite{b1}.
+
+\paragraph*{Avantages}\mbox{}\newline
+\begin{itemize}
+    \item \emph{Légèreté et rapidité} : entraînement rapide et modèle assez léger pour un petit robot embarqué.
+    \item \emph{Pré-entraînement} : grâce à sa base déjà apprise, un petit nombre d'images suffit pour le spécialiser sur la balle de tennis.
+    \item \emph{Simplicité} : tout tient dans un seul fichier \texttt{.pt} utilisable directement avec Ultralytics et OpenCV \cite{b3}.
+\end{itemize}
+
+\paragraph*{Inconvénients}\mbox{}\newline
+\begin{itemize}
+    \item \emph{Précision moindre que les gros modèles} : sur des objets très petits ou très loin, un modèle plus lourd serait plus précis.
+    \item \emph{Dépendance au dataset} : si les images d'entraînement manquent de variété ou sont mal augmentées, le modèle apprend vite de mauvais repères.
+\end{itemize}
+
+% ============================================================================
+\section{Réalisation : dataset, entraînement et suivi}
+% ============================================================================
+
+\subsection{Constitution du dataset sous Roboflow}
+Nous avons construit notre dataset sous Roboflow \cite{b2}. Nous sommes partis d'une quinzaine d'images puis, comme prendre des photos et les annoter avec l'outil automatique prenait seulement quelques minutes, nous avons ajouté des dizaines d'images au dataset pour couvrir un maximum de cas et éviter l'\emph{overfitting} : angles variés, zooms proches ou éloignés, éclairages sombres ou lumineux et balles partiellement cachées. Nous sommes ainsi arrivés à 73 images originales (version~8 du dataset, Fig.~\ref{fig:dataset}a).
+
+Nous avons aussi ajouté des images sans balle afin de montrer au modèle qu'il n'y a pas toujours une balle à trouver et pour éviter les fausses détections sur le décor, car nous avons eu ce problème.
+
+Pour l'annotation (Fig.~\ref{fig:dataset}b), nous avons utilisé des polygones plutôt que des rectangles simples. D'une part, l'outil d'annotation automatique de Roboflow était déjà disponible en mode polygone et permettait de découper la balle précisément au bord jaune. D'autre part, au téléchargement au format YOLOv8, Roboflow convertit automatiquement ces polygones en boîtes englobantes (\emph{bounding boxes}) qui se recadrent bien même après rotation. Le dataset reste aussi prêt si nous voulons faire de la segmentation plus tard.
+
+Sur les 73 images originales, nous avons mis de côté 15 images pour la validation (soit environ $20\,\%$) afin de respecter le partage 80/20 sur les images réelles. Les 58 autres ont été augmentées $\times 4$ pour l'entraînement, ce qui donne 247 images au total : 232 en entraînement et 15 en validation, dont 13 avec une balle et 2 sans balle. Nous n'avons pas essayé de mettre plusieurs balles sur une même image car nous n'avions qu'une seule balle et que ce n'était pas demandé.
+
+\begin{figure*}[t]
+\centering
+\subfloat[Version v8 sur Roboflow avec toutes les images augmentées (247 images).]{\includegraphics[width=0.49\textwidth]{figures/dataset_roboflow_versions_v8.jpg}\label{fig:dataset_versions}}%
+\hfill
+\subfloat[Annotations par polygones sur nos images réelles (répartition train / validation).]{\includegraphics[width=0.49\textwidth]{figures/dataset_roboflow_annotations.jpg}\label{fig:dataset_annot}}
+\caption{Construction du dataset \texttt{Balle-de-tennis-8} sous Roboflow.}
+\label{fig:dataset}
+\end{figure*}
+
+\subsection{Prétraitement et choix des augmentations}
+Concernant le prétraitement, nous n'utilisions pas \texttt{Auto-Orient} au début : les boîtes englobantes se retrouvaient parfois décalées de $90^\circ$ par rapport aux images qui se retournaient aléatoirement. Activer \texttt{Auto-Orient} a directement réglé ce problème de désorientation.
+
+Pour les augmentations, nous avons d'abord essayé de fortes transformations en nous disant que cela allait rendre l'entraînement plus efficace : beaucoup de \emph{shear}, \emph{blur}, \emph{cutout}, rotations fortes et surtout du bruit (\emph{camera grain}). En pratique, le modèle obtenu était assez mauvais : il lui arrivait de rater une balle en plein milieu de l'image tout en détectant une porte ou un sol rugueux comme une balle. Nous avons compris que le grain ajouté donnait une texture rugueuse partout sur les images, que le réseau confondait ensuite avec le bois ou le carrelage.
+
+Nous avons donc retiré le bruit excessif et nous nous sommes limités aux plages conseillées par Roboflow, en jouant surtout sur l'exposition et la teinte (Tableau~\ref{tab:params_train}). Le modèle s'est alors nettement amélioré sur la couleur et la texture réelle de la balle.
+
+\begin{table}[htbp]
+\caption{Paramètres du dataset (v8) et de l'entraînement}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Paramètre} & \textbf{Valeur} \\
+\hline
+Dataset Roboflow & \texttt{Balle-de-tennis-8} (73 $\rightarrow$ 247) \\
+Répartition train / validation & 232 images / 15 images (13 balles) \\
+Prétraitement & \texttt{Auto-Orient} \\
+Augmentations ($\times 4$ en train) & Rotation $\pm 15^\circ$, Teinte $\pm 15^\circ$ \\
+ & Exposition $\pm 15\,\%$, Gain caméra ($0{,}01$) \\
+\hline
+Modèle de base & YOLOv8n \\
+Nombre d'époques testées & $120 \rightarrow 90 \rightarrow 60$ \\
+Seuil de confiance (validation) & $0{,}6 \rightarrow 0{,}2$ \\
+\hline
+\end{tabular}
+\label{tab:params_train}
+\end{table}
+
+\subsection{Métriques d'évaluation et nombre d'époques}
+Nous avons surtout évalué nos modèles avec la matrice de confusion sur la validation (Fig.~\ref{fig:cm}), en faisant varier le seuil de confiance. Avant de corriger le grain, nous devions mettre ce seuil à $0{,}6$ pour éviter que le modèle ne détecte autre chose qu'une balle. Avec la version~8, même en baissant le seuil jusqu'à $0{,}2$, la matrice de confusion reste parfaite : 13 balles détectées sur 13, 0 faux positif et 0 faux négatif.
+
+Nous avons aussi suivi les courbes TensorBoard (Fig.~\ref{fig:courbes_tb}) : pertes de validation (\texttt{val/box\_loss}, \texttt{val/cls\_loss}, \texttt{val/dfl\_loss}), précision, rappel, $\mathrm{mAP}_{50}$ et $\mathrm{mAP}_{50\text{-}95}$. Nous avons d'abord entraîné sur 120 époques, mais les courbes devenaient presque plates sur toute la fin. Nous sommes donc passés à 90 époques puis à 60 époques : malgré quelques oscillations au début, le modèle est déjà très stable dès 60 époques, soit deux fois moins qu'au départ.
+
+\subsection{Calcul de la commande de suivi}
+À partir de la boîte englobante $(x_1, y_1, x_2, y_2)$ donnée par YOLOv8, nous calculons le centre de la balle :
+\begin{equation}
+    c_x = \frac{x_1 + x_2}{2}, \qquad c_y = \frac{y_1 + y_2}{2}.
+\end{equation}
+La distance en $x$ et $y$ entre le centre de l'image et ce point donne le vecteur de déplacement pour ramener la balle au centre de la caméra. Nous traçons cette flèche verte dans le notebook Colab ainsi que dans notre script local \texttt{consigne\_centre\_balle\_tennis.py}, où un paramètre permet de choisir la vidéo ou la caméra IP en direct.
+
+% ============================================================================
+\section{Résultats expérimentaux}
+% ============================================================================
+
+\begin{figure*}[t]
+\centering
+\subfloat[$\mathrm{mAP}_{50}$ (validation).]{\includegraphics[width=0.48\textwidth]{figures/courbe_mAP50.png}\label{fig:map50}}%
+\hfill
+\subfloat[$\mathrm{mAP}_{50\text{-}95}$ (validation).]{\includegraphics[width=0.48\textwidth]{figures/courbe_mAP50_95.png}\label{fig:map5095}}
+
+\vspace{4pt}
+\subfloat[Précision (validation).]{\includegraphics[width=0.48\textwidth]{figures/courbe_precision.png}\label{fig:prec}}%
+\hfill
+\subfloat[Rappel (validation).]{\includegraphics[width=0.48\textwidth]{figures/courbe_recall.png}\label{fig:rec}}
+
+\vspace{4pt}
+\subfloat[Perte \texttt{val/box\_loss}.]{\includegraphics[width=0.48\textwidth]{figures/courbe_val_box_loss.png}\label{fig:boxloss}}%
+\hfill
+\subfloat[Perte \texttt{val/cls\_loss}.]{\includegraphics[width=0.48\textwidth]{figures/courbe_val_cls_loss.png}\label{fig:clsloss}}
+\caption{Courbes TensorBoard des trois derniers entraînements sur le dataset v8 : 60 époques (bleu clair), 90 époques (rouge) et 120 époques (bleu foncé). Les métriques se stabilisent près de $1$ et les pertes atteignent un plateau dès 60 époques.}
+\label{fig:courbes_tb}
+\end{figure*}
+
+\subsection{Analyse des courbes d'apprentissage}
+La Fig.~\ref{fig:courbes_tb} regroupe les trois derniers entraînements sur le dataset v8 (60, 90 et 120 époques). Nous avons caché les anciens entraînements car nous n'avions pas pensé dès le début à les séparer dans différents dossiers TensorBoard, ce qui rendait le graphique trop brouillon ; leurs résultats oscillaient aussi beaucoup plus et se stabilisaient moins bien.
+
+Sur ces trois courbes, après une période d'oscillation au début, la précision ($0{,}996$), le rappel ($1{,}00$) et la $\mathrm{mAP}_{50}$ ($0{,}995$) se stabilisent quasiment à $1$. La $\mathrm{mAP}_{50\text{-}95}$ monte autour de $0{,}78$. Les pertes de validation (\texttt{box\_loss} vers $0{,}74$, \texttt{cls\_loss} vers $0{,}41$ et \texttt{dfl\_loss} vers $0{,}81$) descendent puis deviennent plates. La différence entre 60, 90 et 120 époques est minime, ce qui confirme notre choix de 60 époques.
+
+\subsection{Résultats sur le jeu de validation}
+La matrice de confusion (Fig.~\ref{fig:cm}) montre un résultat parfait sur les 15 images de validation, même avec un seuil de confiance à $0{,}2$ : les 13 balles sont détectées sans aucun faux positif ni faux négatif. La Fig.~\ref{fig:val_batch} compare les labels réels et les prédictions du modèle sur le batch de validation : les boîtes prédites correspondent bien aux annotations.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/confusion_matrix.png}
+\caption{Matrice de confusion sur les 15 images de validation (seuil de confiance $0{,}2$) : 13 balles détectées sur 13, 0 faux positif et 0 faux négatif.}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\subfloat[Labels réels (\texttt{val\_batch0}).]{\includegraphics[width=0.49\textwidth]{figures/val_batch0_labels.jpg}\label{fig:val_lbl}}%
+\hfill
+\subfloat[Prédictions du modèle (\texttt{val\_batch0}).]{\includegraphics[width=0.49\textwidth]{figures/val_batch0_pred.jpg}\label{fig:val_pred}}
+\caption{Comparaison entre les annotations réelles et les prédictions du modèle sur le jeu de validation.}
+\label{fig:val_batch}
+\end{figure*}
+
+\subsection{Tests sur vidéos et consigne de centrage}
+Avec un seuil de confiance fixé à $0{,}25$, nous obtenons une détection supérieure à $0{,}85$ sur toute la vidéo, et autour de $0{,}90$ sur la vidéo de test du cours. Sur notre propre vidéo (support différent, éclairage changeant, mouvement et occultation), la balle est aussi très bien détectée, sans jamais créer de faux positif.
+
+La Fig.~\ref{fig:tests_live} montre quatre exemples avec la flèche de centrage : balle sur table, balle loin au bout de la table, gros plan et balle partiellement cachée derrière un ordinateur. La boîte et la direction de la flèche restent cohérentes dans tous ces cas.
+
+% ============================================================================
+\section{Exécution sur PC : CPU vs GPU}
+% ============================================================================
+Au début, nous avons lancé les entraînements en local sur le CPU. Comme nous avions du matériel de qualité (un Intel Core Ultra 7), cela restait largement utilisable, mais le processeur tournait à $100\,\%$ et l'ordinateur ventilait fortement.
+
+Nous avons ensuite configuré l'entraînement sur le GPU intégré du PC (Intel Arc, avec 18~Go de mémoire partagée) via PyTorch XPU \cite{b4}. L'entraînement était plus rapide et l'ordinateur soufflait beaucoup moins, car le GPU est quasiment inutilisé par le reste du système, contrairement au CPU.
+
+Le CPU et le GPU sont deux composants différents qui peuvent tourner en parallèle : le CPU gère les tâches générales de l'ordinateur, alors que le GPU est prévu pour faire beaucoup de calculs en parallèle (pour l'affichage graphique, mais pas seulement), ce qui le rend bien adapté aux réseaux de neurones.
+
+Nous n'avons pas fait de benchmark ni de mesures précises des performances CPU vs GPU. En revanche, on remarque déjà qu'avec seulement 73 images de base en très basse résolution ($224 \times 224$) et un modèle pré-entraîné, un entraînement d'une centaine d'époques prend environ 3~minutes sur un PC récent. On en déduit que l'entraînement d'une IA demande beaucoup de puissance de calcul et doit se faire sur PC avec GPU ou sur Google Colab, tandis que le robot embarqué n'exécutera que le fichier \texttt{.pt} déjà entraîné.
+
+% ============================================================================
+\section{Conclusion}
+% ============================================================================
+\begin{figure}[t]
+\centering
+\subfloat[Sur table ($0{,}90$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_table.png}}%
+\hspace{4pt}%
+\subfloat[À distance ($0{,}79$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_loin.png}}
+
+\vspace{2pt}
+\subfloat[Gros plan ($0{,}93$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_proche.png}}%
+\hspace{4pt}%
+\subfloat[Occultée ($0{,}86$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_occultee.png}}
+\caption{Exemples de détection YOLOv8n et de consigne de centrage (point bleu au centre de l'image, flèche verte vers la balle) sur vidéo.}
+\label{fig:tests_live}
+\end{figure}
+Ce TP nous a permis d'entraîner un modèle YOLOv8n léger et efficace pour détecter et suivre une balle de tennis. Le point le plus important a été la qualité du dataset : diversifier les 73 images d'origine, activer \texttt{Auto-Orient}, ajouter des images sans balle et surtout retirer le grain excessif a permis d'obtenir une matrice de confusion parfaite (13/13, 0 faux positif et 0 faux négatif dès un seuil de $0{,}2$).
+
+Sur les vidéos de test (celle du cours et la nôtre, avec mouvements, éclairages variés et occultations), la balle est détectée de manière stable à plus de $0{,}85$--$0{,}90$, sans aucun faux positif, et la flèche de centrage fonctionne aussi bien sur vidéo qu'en caméra live. Par rapport au filtrage HSV du TP1, l'approche par réseau de neurones demande plus de temps pour préparer les données et entraîner le modèle, mais elle résiste beaucoup mieux aux changements de décor et de lumière pour une future utilisation sur TurtleBot~3.
+
+% ============================================================================
+\vspace{-4pt}
+\begin{thebibliography}{00}
+\bibitem{b1} Ultralytics, ``YOLOv8 Documentation,'' Ultralytics. [En ligne]. Disponible : \url{https://docs.ultralytics.com/models/yolov8/}
+\bibitem{b2} Roboflow, ``Roboflow Computer Vision Platform.'' [En ligne]. Disponible : \url{https://roboflow.com/}
+\bibitem{b3} OpenCV, ``OpenCV-Python Documentation.'' [En ligne]. Disponible : \url{https://docs.opencv.org/4.x/}
+\bibitem{b4} PyTorch, ``PyTorch Documentation.'' [En ligne]. Disponible : \url{https://pytorch.org/docs/stable/index.html}
+\bibitem{b5} Ultralytics, ``Comparaison des modèles YOLO,'' Ultralytics Documentation. [En ligne]. Disponible : \url{https://docs.ultralytics.com/fr/compare}
+\end{thebibliography}
+
+\end{document}
