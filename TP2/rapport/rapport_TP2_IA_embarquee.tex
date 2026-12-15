@@ -71,21 +71,21 @@ Nous avons peu modifié les notebooks fournis : nous avons ajouté le seuil de c
 % ============================================================================
 \section{Choix du réseau de neurones (YOLOv8n)}
 % ============================================================================
-Nous avons utilisé le modèle YOLOv8n (\emph{Nano}) de la librairie Ultralytics \cite{b1}, qui était demandé pour ce TP et qui répond bien aux contraintes embarquées.
+Pour ce TP, nous avons utilisé le modèle YOLOv8n (la version \emph{Nano}) de chez Ultralytics \cite{b1}. C'est le modèle qui était demandé, et il colle bien à ce que nous voulons faire sur un petit robot.
 
-La famille YOLOv8 propose cinq tailles : Nano (\texttt{n}), Small (\texttt{s}), Medium (\texttt{m}), Large (\texttt{l}) et Extra Large (\texttt{x}) \cite{b1, b5}. Plus le modèle est gros, plus il est précis, mais plus il est lent et lourd \cite{b5}. YOLOv8n est le plus petit de la gamme (environ $3{,}0\text{ M}$ de paramètres pour un fichier \texttt{.pt} d'environ $6{,}5\text{ Mo}$). Il est déjà pré-entraîné sur de nombreux objets du quotidien, ce qui donne une bonne base avant notre propre entraînement \cite{b1}.
+Dans la gamme YOLOv8, il existe plusieurs tailles de modèles, du plus léger au plus lourd \cite{b1, b5}. Plus un modèle est gros, mieux il arrive à détecter des détails, mais plus il est lent et gourmand en ressources \cite{b5}. La version \emph{Nano} est la plus petite : c'est un bon compromis pour aller vite sans perdre trop en qualité. Autre point pratique, YOLOv8n est déjà pré-entraîné sur plein d'objets du quotidien \cite{b1}. Nous ne partons donc pas de zéro et nous avons déjà une bonne base avant de lui apprendre à reconnaître une balle de tennis.
 
 \paragraph*{Avantages}\mbox{}\newline
 \begin{itemize}
-    \item \emph{Légèreté et rapidité} : entraînement rapide et modèle assez léger pour un petit robot embarqué.
-    \item \emph{Pré-entraînement} : grâce à sa base déjà apprise, un petit nombre d'images suffit pour le spécialiser sur la balle de tennis.
-    \item \emph{Simplicité} : tout tient dans un seul fichier \texttt{.pt} utilisable directement avec Ultralytics et OpenCV \cite{b3}.
+    \item \emph{Léger et rapide} : l'entraînement reste raisonnable et le modèle est assez léger pour tourner sur un petit robot.
+    \item \emph{Déjà pré-entraîné} : comme il connaît déjà beaucoup de formes, nous n'avons pas besoin de milliers de photos pour le spécialiser sur la balle.
+    \item \emph{Simple à intégrer} : tout tient dans un seul fichier \texttt{.pt}, facile à charger en Python avec OpenCV \cite{b3}.
 \end{itemize}
 
 \paragraph*{Inconvénients}\mbox{}\newline
 \begin{itemize}
-    \item \emph{Précision moindre que les gros modèles} : sur des objets très petits ou très loin, un modèle plus lourd serait plus précis.
-    \item \emph{Dépendance au dataset} : si les images d'entraînement manquent de variété ou sont mal augmentées, le modèle apprend vite de mauvais repères.
+    \item \emph{Moins précis que les gros modèles} : comme il est petit, il peut avoir plus de mal sur une balle toute petite ou très loin.
+    \item \emph{Sensible aux images d'entraînement} : si les photos ne sont pas assez variées ou si les augmentations sont mal choisies, il peut vite confondre la balle avec le décor.
 \end{itemize}
 
 % ============================================================================
