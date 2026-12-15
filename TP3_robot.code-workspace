@@ -16,7 +16,7 @@
 		"emeraldwalk.runonsave": {
 			"commands": [
 				{
-					"match": "^[A-Za-z]:.*[\\\\/]TP3[\\\\/](suiveur_ball|raspicam_node)[\\\\/](?!\\.(vscode|git)[\\\\/]).*",
+					"match": "^[A-Za-z]:.*[\\\\/]TP3[\\\\/](suiveur_ball|raspicam_node|TABDK)[\\\\/](?!\\.(vscode|git)[\\\\/]).*",
 					"cmd": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\.vscode\\sync_robot.ps1\" -FilePath \"${file}\""
 				}
 			]

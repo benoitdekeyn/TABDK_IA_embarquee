@@ -1,0 +1,23 @@
+  frequence         : 5
+  linear_speed      : 0.5
+  angular_speed     : 0.1
+
+  Kp_linear         : 1.0
+  precision_linear  : 0.02
+  Kp_pivot          : 1.0
+  trigger_pivot     : 20.0
+  Kp_angular        : 1.0
+  precision_angular : 1.0
+
+  waypoint_step     : 0.1
+  move_smooth       : true
+  move_back         : true
+  default_mode      : auto
+
+  move_fwd_tm       : 3000
+  move_bwd_tm       : 4000
+  move_stp_tm       : 2000
+
+  delay_collision   : 500 #ms
+  debut_collision_face : 0.12 #m
+  debut_collision_face : 0.12 #m

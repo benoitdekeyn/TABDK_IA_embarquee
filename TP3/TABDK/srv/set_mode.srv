@@ -1,0 +1,6 @@
+# requete
+string mode   # "auto" ou "manual" (Cf. modes.cpp)
+---
+# reponse
+bool success
+string mode_courant
