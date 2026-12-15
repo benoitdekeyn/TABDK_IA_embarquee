@@ -21,9 +21,15 @@
 \setlength{\abovecaptionskip}{3pt}
 \setlength{\belowcaptionskip}{2pt}
 
+% Aligner en haut de page les pages ne contenant qu'une figure (1 ou 2 colonnes)
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@dblfptop}{0pt}
+\makeatother
+
 \begin{document}
 
-\title{TP2 -- Détection et suivi d'une balle de tennis par réseau de neurones profond (YOLOv8)}
+\title{TP2 - Détection et suivi d'une balle de tennis par réseau de neurones profond (YOLOv8)}
 
 \author{\IEEEauthorblockN{Benoît de Keyn, Thibault Agueh}
 \IEEEauthorblockA{\textit{ESIEE Paris}}
@@ -55,9 +61,9 @@ Nous avons réalisé et testé le projet à la fois en local et sur Google Colab
     \item \emph{Dossier Google Drive (dataset v8, runs, notebooks)} :\\
     \href{https://drive.google.com/drive/folders/1cUsKyWYxTxNC4FfAdVTri5yrIeoaYc6_?usp=drive_link}{\textcolor{blue!75!black}{\texttt{\footnotesize Dossier Drive TP2}}}
     \item \emph{Colab -- Entraînement} :\\
-    \href{https://colab.research.google.com/drive/10_vz1_DrvupcNaCAz1rDyDo4rBd4ziSB?usp=sharing}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Train DNN}}}
+    \href{https://colab.research.google.com/drive/1M21NX0Ddv87kJb0i2oJ73GIMkVwmLIhh?usp=drive_link}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Train DNN}}}
     \item \emph{Colab -- Détection} :\\
-    \href{https://colab.research.google.com/drive/1M21NX0Ddv87kJb0i2oJ73GIMkVwmLIhh?usp=sharing}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Detect object}}}
+    \href{https://colab.research.google.com/drive/10_vz1_DrvupcNaCAz1rDyDo4rBd4ziSB?usp=sharing}{\textcolor{blue!75!black}{\texttt{\footnotesize TABDK - Detect object}}}
 \end{itemize}
 
 Nous avons peu modifié les notebooks fournis : nous avons ajouté le seuil de confiance dans la validation pour la matrice de confusion, changé le nombre d'époques, utilisé l'IA pour faire tourner l'entraînement sur le GPU en local, et adapté le Colab pour tracer les annotations et le vecteur de centrage. En local, nous avons aussi créé un script prêt à l'emploi (\texttt{TP2/consigne\_centre\_balle\_tennis.py}) qui réutilise les lecteurs vidéo et caméra IP du TP1 (déplacés dans \texttt{players/}).
@@ -171,14 +177,18 @@ La distance en $x$ et $y$ entre le centre de l'image et ce point donne le vecteu
 \subsection{Analyse des courbes d'apprentissage}
 La Fig.~\ref{fig:courbes_tb} regroupe les trois derniers entraînements sur le dataset v8 (60, 90 et 120 époques). Nous avons caché les anciens entraînements car nous n'avions pas pensé dès le début à les séparer dans différents dossiers TensorBoard, ce qui rendait le graphique trop brouillon ; leurs résultats oscillaient aussi beaucoup plus et se stabilisaient moins bien.
 
-Sur ces trois courbes, après une période d'oscillation au début, la précision ($0{,}996$), le rappel ($1{,}00$) et la $\mathrm{mAP}_{50}$ ($0{,}995$) se stabilisent quasiment à $1$. La $\mathrm{mAP}_{50\text{-}95}$ monte autour de $0{,}78$. Les pertes de validation (\texttt{box\_loss} vers $0{,}74$, \texttt{cls\_loss} vers $0{,}41$ et \texttt{dfl\_loss} vers $0{,}81$) descendent puis deviennent plates. La différence entre 60, 90 et 120 époques est minime, ce qui confirme notre choix de 60 époques.
+Sur nos trois courbes retenues, nous observons d'abord une phase d'instabilité pendant les 30 à 40 premières époques, avec des creux visibles sur la précision, le rappel et la $\mathrm{mAP}_{50}$. Ensuite, les courbes se rejoignent et deviennent quasiment plates : la précision se fixe à $0{,}996$, le rappel à $1{,}00$ et la $\mathrm{mAP}_{50}$ à $0{,}995$, tandis que la $\mathrm{mAP}_{50\text{-}95}$ monte plus progressivement jusqu'à environ $0{,}78$.
+
+En parallèle, nos pertes de validation (\texttt{box\_loss} vers $0{,}74$, \texttt{cls\_loss} vers $0{,}41$ et \texttt{dfl\_loss} vers $0{,}81$) chutent rapidement au début puis se stabilisent sans jamais remonter sur la fin, ce qui nous montre que le modèle ne part pas en sur-apprentissage. Comme les courbes ne changent quasiment plus entre 60, 90 et 120 époques, nous avons gardé 60 époques.
 
 \subsection{Résultats sur le jeu de validation}
-La matrice de confusion (Fig.~\ref{fig:cm}) montre un résultat parfait sur les 15 images de validation, même avec un seuil de confiance à $0{,}2$ : les 13 balles sont détectées sans aucun faux positif ni faux négatif. La Fig.~\ref{fig:val_batch} compare les labels réels et les prédictions du modèle sur le batch de validation : les boîtes prédites correspondent bien aux annotations.
+Sur nos 15 images de validation, la matrice de confusion (Fig.~\ref{fig:cm}) nous donne 13 balles détectées sur 13, sans aucun faux positif ni faux négatif, même lorsque nous avons baissé le seuil de confiance jusqu'à $0{,}2$. Comparé à nos premiers essais où nous devions monter le seuil à $0{,}6$ pour éviter les détections sur le décor, nous voyons que le modèle distingue désormais très nettement la balle du fond.
+
+Sur la Fig.~\ref{fig:val_batch}, nous vérifions visuellement que les boîtes prédites tombent bien sur nos annotations, avec des confiances entre $0{,}8$ et $1{,}0$ (y compris quand la balle est petite ou en partie cachée), et que nos deux images sans balle restent bien sans détection.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.92\linewidth]{figures/confusion_matrix.png}
+\includegraphics[width=1\linewidth]{figures/confusion_matrix.png}
 \caption{Matrice de confusion sur les 15 images de validation (seuil de confiance $0{,}2$) : 13 balles détectées sur 13, 0 faux positif et 0 faux négatif.}
 \label{fig:cm}
 \end{figure}
@@ -193,7 +203,7 @@ La matrice de confusion (Fig.~\ref{fig:cm}) montre un résultat parfait sur les 
 \end{figure*}
 
 \subsection{Tests sur vidéos et consigne de centrage}
-Avec un seuil de confiance fixé à $0{,}25$, nous obtenons une détection supérieure à $0{,}85$ sur toute la vidéo, et autour de $0{,}90$ sur la vidéo de test du cours. Sur notre propre vidéo (support différent, éclairage changeant, mouvement et occultation), la balle est aussi très bien détectée, sans jamais créer de faux positif.
+Avec un seuil de confiance fixé à $0{,}25$, la balle est détectée avec une confiance supérieure à $0{,}85$ sur toute la vidéo, et autour de $0{,}90$ sur la vidéo de test du cours. Sur notre propre vidéo (support différent, éclairage changeant, mouvement et occultation), la balle est aussi très bien détectée, sans jamais créer de faux positif.
 
 La Fig.~\ref{fig:tests_live} montre quatre exemples avec la flèche de centrage : balle sur table, balle loin au bout de la table, gros plan et balle partiellement cachée derrière un ordinateur. La boîte et la direction de la flèche restent cohérentes dans tous ces cas.
 
@@ -208,25 +218,25 @@ Le CPU et le GPU sont deux composants différents qui peuvent tourner en parall�
 
 Nous n'avons pas fait de benchmark ni de mesures précises des performances CPU vs GPU. En revanche, on remarque déjà qu'avec seulement 73 images de base en très basse résolution ($224 \times 224$) et un modèle pré-entraîné, un entraînement d'une centaine d'époques prend environ 3~minutes sur un PC récent. On en déduit que l'entraînement d'une IA demande beaucoup de puissance de calcul et doit se faire sur PC avec GPU ou sur Google Colab, tandis que le robot embarqué n'exécutera que le fichier \texttt{.pt} déjà entraîné.
 
+\begin{figure*}[t]
+\centering
+\subfloat[Sur table (conf. $0{,}90$).]{\includegraphics[width=0.24\textwidth]{figures/test_consigne_balle_table.png}}%
+\hfill
+\subfloat[À distance (conf. $0{,}79$).]{\includegraphics[width=0.24\textwidth]{figures/test_consigne_balle_loin.png}}%
+\hfill
+\subfloat[Gros plan (conf. $0{,}93$).]{\includegraphics[width=0.24\textwidth]{figures/test_consigne_balle_proche.png}}%
+\hfill
+\subfloat[Occultée (conf. $0{,}86$).]{\includegraphics[width=0.24\textwidth]{figures/test_consigne_balle_occultee.png}}
+\caption{Exemples de détection YOLOv8n (confiance de la boîte englobante entre parenthèses) et de consigne de centrage (point bleu au centre de l'image, flèche verte vers la balle) sur vidéo.}
+\label{fig:tests_live}
+\end{figure*}
+
 % ============================================================================
 \section{Conclusion}
 % ============================================================================
-\begin{figure}[t]
-\centering
-\subfloat[Sur table ($0{,}90$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_table.png}}%
-\hspace{4pt}%
-\subfloat[À distance ($0{,}79$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_loin.png}}
-
-\vspace{2pt}
-\subfloat[Gros plan ($0{,}93$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_proche.png}}%
-\hspace{4pt}%
-\subfloat[Occultée ($0{,}86$).]{\includegraphics[width=0.41\linewidth]{figures/test_consigne_balle_occultee.png}}
-\caption{Exemples de détection YOLOv8n et de consigne de centrage (point bleu au centre de l'image, flèche verte vers la balle) sur vidéo.}
-\label{fig:tests_live}
-\end{figure}
 Ce TP nous a permis d'entraîner un modèle YOLOv8n léger et efficace pour détecter et suivre une balle de tennis. Le point le plus important a été la qualité du dataset : diversifier les 73 images d'origine, activer \texttt{Auto-Orient}, ajouter des images sans balle et surtout retirer le grain excessif a permis d'obtenir une matrice de confusion parfaite (13/13, 0 faux positif et 0 faux négatif dès un seuil de $0{,}2$).
 
-Sur les vidéos de test (celle du cours et la nôtre, avec mouvements, éclairages variés et occultations), la balle est détectée de manière stable à plus de $0{,}85$--$0{,}90$, sans aucun faux positif, et la flèche de centrage fonctionne aussi bien sur vidéo qu'en caméra live. Par rapport au filtrage HSV du TP1, l'approche par réseau de neurones demande plus de temps pour préparer les données et entraîner le modèle, mais elle résiste beaucoup mieux aux changements de décor et de lumière pour une future utilisation sur TurtleBot~3.
+Sur les vidéos de test (celle du cours et la nôtre, avec mouvements, éclairages variés et occultations), la balle est détectée de manière stable avec une confiance supérieure à $0{,}85$--$0{,}90$, sans aucun faux positif, et la flèche de centrage fonctionne aussi bien sur vidéo qu'en caméra live. Par rapport au filtrage HSV du TP1, l'approche par réseau de neurones demande plus de temps pour préparer les données et entraîner le modèle, mais elle résiste beaucoup mieux aux changements de décor et de lumière pour une future utilisation sur TurtleBot~3.
 
 % ============================================================================
 \vspace{-4pt}
