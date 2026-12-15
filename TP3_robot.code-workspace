@@ -1,0 +1,45 @@
+{
+	"folders": [
+		{
+			"name": "GitHub Local",
+			"path": "./"
+		},
+		{
+			"name": "SSH Robot",
+			"uri": "ssh://turtle_bot_3/home/ubuntu/catkin_ws/src"
+		}
+	],
+	"extensions": {
+		"recommendations": ["emeraldwalk.RunOnSave", "kelvin.vscode-sshfs"]
+	},
+	"settings": {
+		"emeraldwalk.runonsave": {
+			"commands": [
+				{
+					"match": "^[A-Za-z]:.*[\\\\/]TP3[\\\\/](suiveur_ball|raspicam_node)[\\\\/](?!\\.(vscode|git)[\\\\/]).*",
+					"cmd": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\.vscode\\sync_robot.ps1\" -FilePath \"${file}\""
+				}
+			]
+		},
+		"terminal.integrated.env.windows": {
+			"DISPLAY": "localhost:0.0"
+		},
+		"terminal.integrated.profiles.windows": {
+			"TurtleBot SSH": {
+				"path": "powershell.exe",
+				"args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder:GitHub Local}\\.vscode\\connect.ps1"],
+				"icon": "remote"
+			}
+		},
+		"terminal.integrated.defaultProfile.windows": "TurtleBot SSH",
+		"sshfs.configs": [
+			{
+				"name": "turtle_bot_3",
+				"username": "ubuntu",
+				"password": "turtlebot",
+				"host": "192.168.222.135",
+				"root": "/home/ubuntu"
+			}
+		]
+	}
+}

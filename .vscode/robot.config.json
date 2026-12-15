@@ -1,0 +1,14 @@
+[
+  {
+    "name": "turtle_bot_3",
+    "host": "192.168.222.135",
+    "username": "ubuntu",
+    "password": "turtlebot",
+    "root": "/home/ubuntu",
+    "localRoot": "TP3",
+    "packages": ["suiveur_ball", "raspicam_node"],
+    "catkinSrc": "~/catkin_ws/src",
+    "runCommand": "./run_robot_rpi.sh 1",
+    "display": "localhost:0.0"
+  }
+]
